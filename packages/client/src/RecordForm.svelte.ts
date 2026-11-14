@@ -20,6 +20,11 @@
  * - **Errores del servidor**: los de un campo (reglas, «no corresponde a
  *   ningún registro») aparecen en ese campo; los demás (un RFC repetido del
  *   dominio), en `saveError`.
+ * - **Solo lectura**: si quien abre la hoja no puede editar ninguna columna, o
+ *   con `{ readOnly: true }`, los campos son las columnas **visibles**, todas
+ *   de solo lectura, y `record.readOnly` es `true` (nada que guardar). Con
+ *   `{ showReadOnly: true }`, la ficha editable muestra también las columnas
+ *   visibles de solo lectura (calculadas, creado/actualizado), sin editarlas.
  */
 import { getCellType, looseEquals } from './cellTypes';
 import { FormState } from './FormState.svelte';
@@ -34,6 +39,20 @@ export interface RecordFormOptions {
 	exclude?: string[];
 	/** Ajustes por columna, solo aquí (como `FormState`). */
 	columns?: Record<string, Partial<ColumnDef>>;
+	/**
+	 * The whole record read-only: the fields are the sheet's visible columns
+	 * (not `hidden`, not `action`, not the id), none can change and `save()`
+	 * sends nothing. It also happens on its own when the sheet has no editable
+	 * column for whoever opens it. Default `false`.
+	 */
+	readOnly?: boolean;
+	/**
+	 * When the record is editable, also show the sheet's visible read-only
+	 * columns (computed, created/updated…) as read-only fields, in the sheet's
+	 * order, instead of leaving them out. They never go in a save. Default
+	 * `false` (only the editable columns, as before).
+	 */
+	showReadOnly?: boolean;
 }
 
 type Row = Record<string, unknown>;
@@ -52,6 +71,12 @@ export class RecordForm {
 	conflict = $state<string[] | null>(null);
 	/** Sube con cada guardado exitoso: para avisar «Guardado» o recargar lo demás. */
 	savedCount = $state(0);
+	/**
+	 * `true` when nothing in the record can change: the `readOnly` option, or a
+	 * sheet without editable columns for whoever opens it. Every field is
+	 * read-only and `save()` does nothing; hide the save buttons.
+	 */
+	readOnly = $state(false);
 
 	readonly #sheet: Sheet;
 	readonly #id: string | number;
@@ -82,12 +107,28 @@ export class RecordForm {
 			const page = await client.loadPage({ offset: 0, limit: 1 }, new AbortController().signal);
 			const row = page.rows[0];
 			if (!row) throw new Error('El registro no existe');
+			// A sheet that doesn't declare its id as a column ignores the filter: never show (or save) another row.
+			if (row[this.#idField] != null && String(row[this.#idField]) !== String(this.#id)) {
+				throw new Error(`La hoja no filtra por «${this.#idField}»: declara su columna para abrir un registro`);
+			}
 			this.#row = row;
 
-			const editable = grid.config.columns.filter((c) => !c.readOnly && c.type !== 'action' && c.field !== this.#idField);
-			const wanted = this.#options.fields ?? editable.map((c) => c.field).filter((f) => !this.#options.exclude?.includes(f));
-			const byField = new Map(editable.map((c) => [c.field, c]));
-			const columns = wanted.flatMap((f) => (byField.has(f) ? [{ ...byField.get(f)!, ...this.#options.columns?.[f] }] : []));
+			const candidates = grid.config.columns.filter((c) => c.type !== 'action' && c.field !== this.#idField);
+			const editable = candidates.filter((c) => !c.readOnly);
+			const readOnly = !!this.#options.readOnly || editable.length === 0;
+			const showReadOnly = readOnly || !!this.#options.showReadOnly;
+			// Editable: the editable columns (hidden ones too, as before) plus, with `showReadOnly`,
+			// the visible read-only ones. Read-only: the visible columns.
+			const listed = readOnly ? candidates.filter((c) => !c.hidden) : showReadOnly ? candidates.filter((c) => !c.readOnly || !c.hidden) : editable;
+			const wanted = this.#options.fields ?? listed.map((c) => c.field).filter((f) => !this.#options.exclude?.includes(f));
+			const byField = new Map((showReadOnly ? candidates : editable).map((c) => [c.field, c]));
+			// What the server won't write is never editable here, whatever `columns` says.
+			const columns = wanted.flatMap((f) => {
+				const c = byField.get(f);
+				if (!c) return [];
+				const column = { ...c, ...this.#options.columns?.[f] };
+				return [readOnly || c.readOnly ? { ...column, readOnly: true } : column];
+			});
 			const form = new FormState(columns, Object.fromEntries(columns.map((c) => [c.field, (row[c.field] ?? null) as CellValue])));
 			// Los `lookup` con su nombre, su foto y su ícono: el campo nunca muestra un id.
 			for (const c of columns) {
@@ -97,6 +138,7 @@ export class RecordForm {
 				form.set(c.field, value as CellValue, page.labels?.[c.field]?.[id], page.images?.[c.field]?.[id], page.icons?.[c.field]?.[id]);
 			}
 			this.fields = columns.map((c) => c.field);
+			this.readOnly = readOnly;
 			this.form = form;
 		} catch (err) {
 			this.loadError = err instanceof Error ? err.message : String(err);
@@ -110,12 +152,13 @@ export class RecordForm {
 		return (this.#row?.[name] ?? null) as CellValue;
 	}
 
-	/** Los campos que cambiaron respecto a lo leído. */
+	/** Los campos que cambiaron respecto a lo leído (nunca uno de solo lectura). */
 	get changed(): string[] {
 		const form = this.form;
-		if (!form) return [];
+		if (!form || this.readOnly) return [];
 		return this.fields.filter((f) => {
 			const column = form.column(f)!;
+			if (column.readOnly) return false;
 			const equals = getCellType(column.type).equals ?? looseEquals;
 			return !equals(form.values[f] ?? null, this.original(f));
 		});
@@ -152,7 +195,7 @@ export class RecordForm {
 	async save(): Promise<boolean> {
 		const form = this.form;
 		const row = this.#row;
-		if (!form || !row || this.saving) return false;
+		if (!form || !row || this.saving || this.readOnly) return false;
 		form.touchAll();
 		if (!form.valid) return false;
 		const changed = this.changed;
@@ -163,7 +206,9 @@ export class RecordForm {
 		this.conflict = null;
 		try {
 			const client = this.#sheet.client()!;
-			const base = Object.fromEntries(this.fields.filter((f) => !changed.includes(f)).map((f) => [f, row[f] ?? null]));
+			const base = Object.fromEntries(
+				this.fields.filter((f) => !changed.includes(f) && !form.column(f)?.readOnly).map((f) => [f, row[f] ?? null])
+			);
 			const result = await client.saveBatch(
 				{
 					creates: [],

@@ -28,3 +28,8 @@ borrador que sobrevive a recargar y guardado que detecta choques entre usuarios.
 
 Se ve en http://localhost:5180/basic con `npm run back` y `npm run front` (ver
 [`examples/README.md`](../../../../README.md)).
+
+Los mismos contactos con menos permisos, para la ficha (`RecordForm`, SB-42):
+`/api/basic/contacts-viewer` (ninguna columna editable: la ficha sale toda de
+solo lectura) y `/api/basic/contacts-seller` (límite de crédito y antigüedad de
+solo lectura). Se ven en `/ficha?sheet=/api/basic/contacts-viewer`.

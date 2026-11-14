@@ -77,6 +77,7 @@ its own tests, and to make OpenCollect its first consumer.
 | **SB-22** | **Password as a column type; the engine applies the hash** (2026-09-28). The `PASSWORD` column declares `hash(plain, ctx)` (mandatory: without it the engine does not start). The stored value never leaves: the engine replaces it with an opaque marker (`pwd:…`, per row) in every row it returns, whatever the source; per-field concurrency works on the marker. Handlers and source only see the hash. It cannot be filtered or sorted on. In the client, empty means "do not change it" and it is never stored in the local draft. `BOOLEAN` (checkbox) comes in together with it. Details: `04-tipos-de-columna.md` | ✅ |
 | **SB-23** | **Client columns on top of the server schema** (2026-09-28). The server defines the sheet (SB-12), but what belongs to the screen —what to do on click, a width, a title— is decided in the client: `new Sheet(url, { columns, actions })`. `columns[field]` is a **patch** merged over the server column, or a **function** that receives it and returns the final one; the field is never renamed. A field that is not in the schema is a **client-only** column (`at: 'start' \| 'end'`), always read-only: there is nowhere to save it. `actions` is a **shortcut**: each action is an `action` column at the beginning (`__action_0`…), to which the `columns` settings are then applied like to any other. Underneath it is a single pure function, `applyColumnOverrides` | ✅ |
 | **SB-24** | **A toolbar in three sections, extensible** (2026-09-28). From left to right: **editing** (undo, clipboard, rows, reload, discard; icon only, what does not fit moves to ⋮), **actions** (Save and the page's own buttons, with text; never hidden) and **panels** (Filters, Groups, Changes; at the far right). Custom buttons are passed in `toolbar={{ actions: [{ label, icon, onclick, variant, disabled }] }}`; `variant` is `outline` by default, because the primary action of the view is usually Save. Also, the invisible rows that the toolbar and `PanelButton` use to measure their buttons go inside a clipped box: left loose, they overflowed and gave a horizontal scroll to the page containing the sheet | ✅ |
+| **SB-42** | **Read-only records and fields** (2026-11-13). `RecordForm` no longer comes out empty for someone who can only read the sheet: if no column is editable for whoever opens it, or with `{ readOnly: true }`, its fields are the **visible** columns (not `hidden`, not `action`, not the id), all read-only; `record.readOnly` is `true`, `changed` is empty and `save()` sends nothing. In an editable record, `{ showReadOnly: true }` also lists the visible read-only columns (computed, created/updated) in the sheet's order, as read-only fields; without it the output is the same as before (only editable columns). A column the server does not let you write is never editable in the form, even if `columns` says `readOnly: false`, and never goes in `changes` or `base`. `RecordForm` also refuses a row whose id is not the one asked for (a sheet that does not declare its id column ignores the id filter: declare it, `hidden: true` if it should not show). **`Field`** of a read-only column looks disabled in every type: the field is a `<fieldset disabled>` and daisyUI paints the native `input`, the checkbox and the editor control alike (`base-200` background, dimmed text, `not-allowed` cursor); the editor does not open. §4.3; example `/ficha` (`?readOnly=1`, `?showReadOnly=1`, `?sheet=/api/basic/contacts-viewer`); tests FR-6…FR-9 | ✅ |
 | **SB-41** | **Multiple-choice column: `MULTISELECT`** (2026-11-13). The value is a list of `options` values, without duplicates and in the order of `options`; empty is `null` (like `FOLDER`; `[]` reads as empty). Cell with one chip per option and «+N»; checkbox editor with search and keyboard; copy and paste as «BYD, Honda» (same parsing on import, `parseMultiSelect`). Filters by value are «contains any of», the values list counts the rows containing each option, and a row falls into every group of its options. `postgresSource` stores JSON in `jsonb` (recommended) or `text` (`text[]` not yet); `mongoSource`, an array. No `allowOther` yet. `04-tipos-de-columna.md` §4 | ✅ |
 | **SB-40** | 🟡 **PROPOSAL / PENDING — does not exist yet.** **Formula columns in JS** (2026-11-13). A read-only column whose value is a function `(row) => value` written by whoever builds the sheet, with a declared result type. Runs in isolated workers (`isolated-vm`, the `aggy_isolated_runtime` model), never inside the server and never as user SQL. Recommendation: **materialized** into a real column when the row is saved (filter, sort and index in Postgres), plus **scheduled recompute** for time-dependent formulas and a **full recompute** when the formula changes. Full design in §4.6 (in English) | 🟡 Proposal |
 | **SB-39** | **Icons taken from the data and actions with the row's text** (2026-11-11). Five pieces that an app (Aggy OS) solved with its own patches: **(1)** `avatar.iconField`: the **name** of a `registerIcons` icon comes from a field, along the same path as `image` —in `text`, from the same row; in `lookup`, from the chosen record: the server sends it by id in `Page.icons` together with `labels` and `images`, and the search mini table and `Field` take it the same way—. It is called `iconField` and not `icon` because `icon` is already the column's **fixed** icon and changing its meaning would break whoever uses it; the suffix says the value is a field. Fallback: photo → record icon → initials → fixed icon → generic; empty or unknown falls back to the usual. It is drawn as an SVG with `currentColor` (follows the theme). **(2)** `Option.icon`: an icon before the label in the cell and in the list of a `select`. **(3)** The list does not show the value on the right if it equals the label. **(4)** The `labels`/`images`/`icons` of a range (and the `labels` of `/values`) are stored by the controller in a single place (`rememberLabels`), so a hand-written `RemoteDataSource` delivers them just like `Sheet(url)`; before, only `Sheet` read them and the search of a `lookup` opened filtered by the id. **(5)** `ColumnAction.label` accepts `(row) => string` («#1042»); it is repainted when the row is edited. Example `/stages`; §4.4; tests IC-1…IC-11, `avatar.test.ts`, `remoteLabels.test.ts` and `protocol/api.read` | ✅ |
@@ -323,6 +324,37 @@ sheet's concurrency:
 ```
 
 Example: `/ficha?id=c_00001` (a contact from the basic sheet).
+
+**Read-only records (SB-42).** Whoever can only read the sheet (no editable
+column for them) gets every visible column as a read-only field instead of an
+empty form; `{ readOnly: true }` asks for the same on an editable sheet (a
+detail view). `record.readOnly` tells the page to hide the save buttons. In an
+editable record, `{ showReadOnly: true }` also shows the visible read-only
+columns (computed, created/updated) as read-only fields, in the sheet's order;
+they never go in a save.
+
+```ts
+const view = new RecordForm(sheet, id, { readOnly: true }); // every visible column, read-only
+const edit = new RecordForm(sheet, id, { showReadOnly: true }); // editable + visible read-only columns
+```
+
+```svelte
+{#if record.form}
+	{#each record.fields as name (name)}<Field form={record.form} {name} />{/each}
+	{#if !record.readOnly}<button disabled={!record.dirty} onclick={() => record.save()}>Guardar</button>{/if}
+{/if}
+```
+
+| Option | Default | Fields |
+|---|---|---|
+| — | | the editable columns (as before); if there are none, as `readOnly` |
+| `readOnly: true` | `false` | the visible columns (not `hidden`, `action` or the id), all read-only |
+| `showReadOnly: true` | `false` | the editable columns plus the visible read-only ones, in the sheet's order |
+
+`fields` and `exclude` still apply on top. A `Field` of a read-only column
+looks disabled in every type (text, number, list, multiple choice, date,
+`lookup`, image, file, folder, checkbox): daisyUI's own disabled style through
+`<fieldset disabled>`, and the editor does not open.
 
 ### 4.4 Thumbnails in cells (SB-29)
 

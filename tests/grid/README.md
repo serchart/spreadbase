@@ -185,6 +185,10 @@ valores de esa corrida (la hoja vive en memoria entre corridas).
 | **FR-3** | Reglas | Un correo inválido se marca y no se envía | ✅ |
 | **FR-4** | Conflicto | Otro cambió el mismo campo: aviso; «Guardar lo mío» lo pisa | ✅ |
 | **FR-5** | Combinar | Otro cambió otro campo: se guarda sin conflicto y el formulario muestra lo vigente | ✅ |
+| **FR-6** | Solo consulta (SB-42) | Hoja sin columnas editables (`contacts-viewer`): todas las visibles, deshabilitadas; sin «Guardar»; el editor no abre | ✅ |
+| **FR-7** | `readOnly: true` | Sobre la hoja editable: lo mismo, y no sale ningún lote | ✅ |
+| **FR-8** | `showReadOnly` | Sin la opción, igual que antes (solo editables); con ella, también las de solo lectura (`contacts-seller`), que no van en `changes` ni en `base` | ✅ |
+| **FR-9** | Aspecto deshabilitado | Texto, número, lista, fecha, fecha-hora, `lookup`, imagen, archivo, selección múltiple y carpeta de solo lectura: mismo fondo y cursor `not-allowed`; claro y oscuro (capturas) | ✅ |
 
 ## 11. Ordenar y filtrar desde el encabezado (`filtros.test.ts`, SB-33)
 
@@ -248,7 +252,7 @@ Los 32 escenarios están automatizados, más los 5 de la columna lookup, los 5 d
 | `avatar.test.ts` | AV-1 a AV-7 (casos y ejemplo Postgres) |
 | `iconos.test.ts` | IC-1 a IC-11 (SB-39, ejemplo de etapas) |
 | `archivos.test.ts` | AR-1 a AR-5 (casos y ejemplo Postgres) |
-| `ficha.test.ts` | FR-1 a FR-5 (ejemplo básico) |
+| `ficha.test.ts` | FR-1 a FR-9 (ejemplo básico; FR-9 también vitrina, casos y catálogo) |
 
 Dependen de la política del servidor: C-3 y C-11 solo corren con `merge`, C-4
 solo con `strict`, y C-5 comprueba lo que toca en cada una. Para cubrir todo,

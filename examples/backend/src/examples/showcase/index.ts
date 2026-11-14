@@ -16,6 +16,8 @@ const customers = new SpreadBase({
 	allowInsert: true,
 	allowDelete: true,
 	columns: {
+		// El id, oculto: la fila lo trae y se puede filtrar por él (la ficha, `RecordForm`, abre un cliente así).
+		id: { type: types.TEXT, label: 'ID', hidden: true },
 		avatar: { type: types.IMAGE, label: '', width: 52, shape: 'round', readOnly: true },
 		name: { type: types.TEXT, label: 'Customer', required: true, maxLength: 120, width: 190 },
 		company: { type: types.TEXT, label: 'Company', width: 150 },

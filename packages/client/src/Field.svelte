@@ -14,6 +14,11 @@ El control es el de la celda:
 Las reglas son las del tipo de celda (`validate`); el error aparece al dejar el
 campo o con `form.touchAll()`.
 
+Una columna de solo lectura (`readOnly`) se ve deshabilitada en todos los tipos:
+el campo va en un `<fieldset disabled>`, y daisyUI pinta igual el `input`
+nativo, la casilla y el control de los editores (fondo `base-200`, texto
+atenuado, cursor `not-allowed`); el editor no se abre.
+
 ```svelte
 <Field {form} name="customer_id" />
 <Field {form} name="start_date" hint="Día en que empieza a contar el plazo" />
@@ -134,7 +139,10 @@ campo o con `form.touchAll()`.
 </script>
 
 {#if column}
-	<fieldset class="fieldset {className}">
+	<!-- `disabled`: daisyUI's own disabled look for every control inside (`fieldset:disabled .input`).
+	     `min-w-0` (here and on the control): a fieldset and its grid are `min-content` wide by default, so a long value
+	     (a data URL, many options) would overflow the field instead of being truncated. -->
+	<fieldset class="fieldset min-w-0 {className}" {disabled}>
 		<legend class="fieldset-legend">{label ?? column.label}</legend>
 
 		{#if column.type === 'boolean'}
@@ -162,9 +170,8 @@ campo o con `form.touchAll()`.
 				aria-describedby={error || hint ? `${id}-msg` : undefined}
 				aria-disabled={disabled || undefined}
 				aria-label={label ?? column.label}
-				class="input w-full cursor-pointer"
+				class="input w-full min-w-0 {disabled ? 'text-base-content/40' : 'cursor-pointer'}"
 				class:input-error={!!error}
-				class:input-disabled={disabled}
 				onclick={() => openEditor()}
 				onkeydown={onKeydown}
 			>

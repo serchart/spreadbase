@@ -237,7 +237,7 @@ const sheet = new Sheet('/api/customers', {
 
 ### Forms with the same rules
 
-`Field` and `FormState` render a single record with the same editors and validation as the grid's cells. `RecordForm` edits an existing row and saves only what changed.
+`Field` and `FormState` render a single record with the same editors and validation as the grid's cells. `RecordForm` edits an existing row and saves only what changed; for someone who can only read the sheet (or with `readOnly: true`) it shows every visible column, read-only.
 
 ```svelte
 <script lang="ts">
