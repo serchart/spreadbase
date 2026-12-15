@@ -7,6 +7,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { SpreadBase, memorySource, parseListQuery, postgresSource, types } from '@spreadbase/server';
+import type { Sheet } from '@spreadbase/server';
 import type { ColumnFilter, ListQuery } from '@spreadbase/server';
 import { createPool } from '../support/postgres.ts';
 
@@ -48,14 +49,14 @@ const query = (where: ColumnFilter[] = [], q: Partial<ListQuery> = {}): ListQuer
 	offset: 0,
 	limit: 100,
 	sort: null,
-	filters: {},
+	fixedFilters: {},
 	search: '',
-	where,
+	columnFilters: where,
 	...q
 });
 
-let pg: SpreadBase;
-let mem: SpreadBase;
+let pg: Sheet;
+let mem: Sheet;
 
 beforeAll(async () => {
 	await pool.query(`
@@ -72,10 +73,10 @@ beforeAll(async () => {
 			('e', '',                 NULL,    '2026-06-15', '2026-06-15 08:00', false, 'closed', 'u2'),
 			('f', NULL,               1500.5,  '2025-12-31', '2025-12-31 12:00', true,  'open',   'u1');
 	`);
-	pg = new SpreadBase({ id: 'filtros', columns, source: postgresSource({ pool, table: 'sb_test_filtros' }) });
+	pg = new SpreadBase().createSheet({ id: 'filtros', columns, source: postgresSource({ pool, table: 'sb_test_filtros' }) });
 	// En memoria, las mismas filas tal como las lee Postgres (mismo formato de cada tipo).
 	const rows = (await pg.list(query([], { limit: 100 }))).rows.map(({ rowVersion: _, ...r }) => r);
-	mem = new SpreadBase({ id: 'filtros-mem', columns, source: memorySource({ rows }) });
+	mem = new SpreadBase().createSheet({ id: 'filtros-mem', columns, source: memorySource({ rows }) });
 });
 
 afterAll(async () => {
@@ -83,7 +84,7 @@ afterAll(async () => {
 	await pool.end();
 });
 
-const ids = async (s: SpreadBase, where: ColumnFilter[], q: Partial<ListQuery> = {}) =>
+const ids = async (s: Sheet, where: ColumnFilter[], q: Partial<ListQuery> = {}) =>
 	(await s.list(query(where, q))).rows.map((r) => String(r.id)).sort();
 
 /** Corre el filtro en las dos fuentes: deben coincidir entre sí y con lo esperado. */
@@ -195,13 +196,13 @@ describe('filtros por columna · reglas', () => {
 		expect(await ids(pg, [{ field: 'nope', op: 'empty' }])).toHaveLength(6);
 	});
 
-	it('?where= llega como JSON; mal formado es 400', () => {
-		const where = JSON.stringify([{ field: 'amount', op: 'between', value: 0, value2: 10 }]);
-		expect(parseListQuery({ where, status: 'open' })).toMatchObject({
-			filters: { status: ['open'] },
-			where: [{ field: 'amount', op: 'between', value: 0, value2: 10 }]
+	it('?columnFilters= llega como JSON; mal formado es 400', () => {
+		const columnFilters = JSON.stringify([{ field: 'amount', op: 'between', value: 0, value2: 10 }]);
+		expect(parseListQuery({ columnFilters, status: 'open' })).toMatchObject({
+			fixedFilters: { status: ['open'] },
+			columnFilters: [{ field: 'amount', op: 'between', value: 0, value2: 10 }]
 		});
-		expect(() => parseListQuery({ where: '[{' })).toThrow(/JSON/);
-		expect(() => parseListQuery({ where: '[{"field":1}]' })).toThrow(/where\[0\]/);
+		expect(() => parseListQuery({ columnFilters: '[{' })).toThrow(/JSON/);
+		expect(() => parseListQuery({ columnFilters: '[{"field":1}]' })).toThrow(/columnFilters\[0\]/);
 	});
 });

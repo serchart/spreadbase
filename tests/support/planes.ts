@@ -28,7 +28,7 @@ export const COLUMNAS = {
 
 /** La fuente donde escribe el formato: en memoria por omisión (las pruebas de Mongo pasan la suya). */
 export function planes(destino: SheetSource = memorySource({ rows: [] })) {
-	const leer = async () => (await destino.list({ offset: 0, limit: 100_000, sort: null, filters: {}, search: '' })).rows;
+	const leer = async () => (await destino.list({ offset: 0, limit: 100_000, sort: null, fixedFilters: {}, search: '' })).rows;
 	const formato = importFormat({
 		id: 'planes',
 		label: 'Planes GMF',

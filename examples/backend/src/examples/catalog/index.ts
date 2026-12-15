@@ -92,7 +92,7 @@ const modelsSource = memorySource({ rows: seedModels(), createId: (n) => `md_${n
 const unitsSource = memorySource({ rows: seedUnits(), createId: (n) => `un_${n}` });
 const modelRows = () => modelsSource.all();
 
-const models = new SpreadBase({
+const models = new SpreadBase().createSheet({
 	id: 'catalog-models',
 	allowInsert: true,
 	columns: {
@@ -104,7 +104,7 @@ const models = new SpreadBase({
 	source: modelsSource
 });
 
-const units = new SpreadBase({
+const units = new SpreadBase().createSheet({
 	id: 'catalog-units',
 	allowInsert: true,
 	columns: {

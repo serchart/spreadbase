@@ -1,11 +1,12 @@
 export { Sheet } from './Sheet.svelte';
-export type { SheetOptions } from './Sheet.svelte';
+export type { SheetOptions, SheetQuery, QueryResponse, ResultSource } from './Sheet.svelte';
 export { applyColumnOverrides } from './columns';
 export type { ColumnOverride, ColumnPlacement } from './columns';
 export { default as SpreadBase } from './SpreadBase.svelte';
 export type { SpreadBaseImportAssistant } from './SpreadBase.svelte';
 export { default as SpreadsheetGrid } from './SpreadsheetGrid.svelte';
 export { default as Toolbar } from './Toolbar.svelte';
+export { default as QueryPanel } from './QueryPanel.svelte';
 // Formularios con las columnas y los editores de la hoja (SB-25).
 export { default as Field } from './Field.svelte';
 export { FormState } from './FormState.svelte';

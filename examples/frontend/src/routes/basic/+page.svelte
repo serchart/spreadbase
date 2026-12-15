@@ -23,7 +23,7 @@ en la URL, la hoja muestra solo ese estado (filtro fijo, SB-28).
 	// `?status=active`: filtro fijo de la hoja (SB-28). Se lee al cargar la página.
 	const status = page.url.searchParams.get('status');
 	const sheet = new Sheet(`${API_URL}/api/basic/contacts`, {
-		filters: status ? { status } : undefined,
+		fixedFilters: status ? { status } : undefined,
 		actions: [{ label: 'Abrir', icon: SquareArrowOutUpRight, onclick: (row) => (opened = row) }],
 		columns: {
 			// Parche: se mezcla sobre la columna del servidor.

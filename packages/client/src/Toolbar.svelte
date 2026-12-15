@@ -31,6 +31,9 @@
 	import Save from '@lucide/svelte/icons/save';
 	import Trash from '@lucide/svelte/icons/trash';
 	import Undo2 from '@lucide/svelte/icons/undo-2';
+	import Search from '@lucide/svelte/icons/search';
+	import X from '@lucide/svelte/icons/x';
+	import DatabaseZap from '@lucide/svelte/icons/database-zap';
 
 	interface Props {
 		controller: GridController;
@@ -72,8 +75,23 @@
 	const settings = $derived({
 		groups: toolbarConfig.groups ?? DEFAULT_GROUPS,
 		status: toolbarConfig.status !== false,
-		changes: toolbarConfig.changes !== false
+		changes: toolbarConfig.changes !== false,
+		search: toolbarConfig.search !== false && controller.queryable
 	});
+
+	// -- búsqueda (SB-44) ---------------------------------------------------
+
+	/** Lo escrito en la caja; se aplica tras una pausa al teclear, o con Enter. */
+	// svelte-ignore state_referenced_locally
+	let searchText = $state(controller.search);
+	let searchWidth = $state(0);
+	let searchTimer: ReturnType<typeof setTimeout> | undefined;
+	function applySearch(now = false) {
+		clearTimeout(searchTimer);
+		const run = () => void controller.setSearch(searchText.trim());
+		if (now) run();
+		else searchTimer = setTimeout(run, 300);
+	}
 
 	const selectionLabel = $derived.by(() => {
 		const sel = controller.selection;
@@ -217,6 +235,7 @@
 	let barWidth = $state(0);
 	/** Medidas publicadas por cada botón de panel. */
 	const panelWidths = $state({
+		query: { compact: 0, full: 0 },
 		filters: { compact: 0, full: 0 },
 		groups: { compact: 0, full: 0 },
 		changes: { compact: 0, full: 0 }
@@ -249,9 +268,10 @@
 	 */
 	const available = $derived.by(() => {
 		if (!barWidth) return 0;
-		const actions = actionsWidth ? actionsWidth + PANEL_GAP : 0;
+		const actions = (actionsWidth ? actionsWidth + PANEL_GAP : 0) + (settings.search && searchWidth ? searchWidth + PANEL_GAP * 2 : 0);
 		if (!settings.status) return barWidth - actions;
 		const panels = [
+			...(toolbarConfig.query ? [panelWidths.query] : []),
 			panelWidths.filters,
 			panelWidths.groups,
 			...(settings.changes ? [panelWidths.changes] : [])
@@ -358,6 +378,10 @@
 	<span class="tabular-nums badge badge-sm badge-neutral">{controller.activeFilterCount}</span>
 {/snippet}
 
+{#snippet queryBadge()}
+	<span class="status status-primary" aria-label="Condición aplicada"></span>
+{/snippet}
+
 {#snippet groupBadges()}
 	<span class="tabular-nums badge badge-sm badge-info">{controller.activeGroupCount}</span>
 {/snippet}
@@ -407,7 +431,8 @@
 		<div class="invisible flex w-max">
 			{#each groups as group, groupIndex (groupIndex)}
 				{#if groupIndex === 1}
-					<span class="mx-2 h-5 w-px shrink-0" bind:offsetWidth={separatorWidth}></span>
+					<!-- Con sus márgenes: `offsetWidth` de la raya sola da 1 px y la barra se desbordaba. -->
+					<span class="flex shrink-0 px-2" bind:offsetWidth={separatorWidth}><span class="h-5 w-px"></span></span>
 				{/if}
 				{#each group as button (button.action)}
 					<span class="flex" bind:offsetWidth={widths[button.action]}>
@@ -478,6 +503,44 @@
 	<!-- Empuja los paneles al extremo derecho. -->
 	<span class="flex-1" aria-hidden="true"></span>
 
+	<!-- Búsqueda (SB-44): en el servidor, en las columnas `searchable` (o las de texto) y el id. -->
+	{#if settings.search}
+		<div class="flex shrink-0" bind:offsetWidth={searchWidth}>
+		<label class="input input-sm w-44 gap-1.5">
+			<Search size={14} class="shrink-0 opacity-60" aria-hidden="true" />
+			<input
+				type="search"
+				class="min-w-0 grow"
+				placeholder="Buscar"
+				aria-label="Buscar en la hoja"
+				data-sb-search
+				bind:value={searchText}
+				oninput={() => applySearch()}
+				onkeydown={(e) => {
+					if (e.key === 'Enter') applySearch(true);
+					if (e.key === 'Escape' && searchText) {
+						searchText = '';
+						applySearch(true);
+					}
+				}}
+			/>
+			{#if searchText}
+				<button
+					type="button"
+					class="btn btn-ghost btn-xs btn-circle"
+					aria-label="Quitar la búsqueda"
+					onclick={() => {
+						searchText = '';
+						applySearch(true);
+					}}
+				>
+					<X size={12} aria-hidden="true" />
+				</button>
+			{/if}
+		</label>
+		</div>
+	{/if}
+
 	{#if settings.status}
 		<!-- El hover se limpia al salir del grupo entero, no de cada botón (ver `PanelButton`). -->
 		<div
@@ -486,6 +549,21 @@
 			aria-label="Paneles"
 			onpointerleave={() => (hoveredPanel = null)}
 		>
+			{#if toolbarConfig.query}
+				<!-- Consulta (SB-44): el editor SQL en el panel lateral. Marcado si hay una condición aplicada. -->
+				<PanelButton
+					icon={DatabaseZap}
+					label="Consulta"
+					active={controller.queryOpen}
+					expanded={expandedPanel === 'query'}
+					onhover={(inside) => hoverPanel('query', inside)}
+					bind:compactWidth={panelWidths.query.compact}
+					bind:fullWidth={panelWidths.query.full}
+					title={toolbarConfig.query.active ? 'Hay una condición aplicada' : 'Filtrar la hoja con SQL'}
+					onclick={() => controller.toggleQuery()}
+					badges={toolbarConfig.query.active ? queryBadge : undefined}
+				/>
+			{/if}
 			<PanelButton
 				icon={ListFilter}
 				label="Filtros"

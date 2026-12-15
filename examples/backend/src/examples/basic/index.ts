@@ -7,6 +7,7 @@
  */
 import { Router } from 'express';
 import { SpreadBase, memorySource, sheetRouter, types } from '@spreadbase/server';
+import type { Sheet } from '@spreadbase/server';
 import { generateContacts } from './contacts.seed.ts';
 
 // 1. La hoja: columnas, reglas y de dónde se leen y escriben los datos.
@@ -14,7 +15,7 @@ import { generateContacts } from './contacts.seed.ts';
 //    Se exporta para el ejemplo de importación (SB-34), que escribe en ella.
 export const contactsSource = memorySource({ rows: generateContacts(1_000), createId: (n) => `c_${String(n).padStart(5, '0')}` });
 
-const contacts = new SpreadBase({
+const contacts = new SpreadBase().createSheet({
 	id: 'contacts',
 	allowInsert: true,
 	allowDelete: true,

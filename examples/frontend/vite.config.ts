@@ -6,6 +6,11 @@ import { defineConfig } from 'vite';
 export default defineConfig({
 	// 5180 y no 5173: así convive con el frontend de OpenCollect encendido.
 	server: { port: 5180, strictPort: true },
+	// El editor del panel «Consulta» (SB-44) se importa al abrir el panel: se
+	// preempaqueta al arrancar para que esa primera apertura no espere a Vite.
+	optimizeDeps: {
+		include: ['@codemirror/state', '@codemirror/view', '@codemirror/commands', '@codemirror/language', '@codemirror/lang-sql', '@codemirror/autocomplete', '@lezer/highlight']
+	},
 	plugins: [
 		tailwindcss(),
 		sveltekit({

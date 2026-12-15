@@ -16,7 +16,7 @@ import { createHash } from 'node:crypto';
 import { fileRefsOf, fold } from '@spreadbase/core';
 import type { FileRef, ImportChange, ImportChangeSet, ImportRun, ImportRunFile, ImportStagingEdit } from '@spreadbase/core';
 import { NotFoundError, ValidationError } from '../errors.ts';
-import { SpreadBase } from '../SpreadBase.ts';
+import { Sheet } from '../SpreadBase.ts';
 import type { ImportAgent } from './agent.ts';
 import { calcularStaging, describirStaging, llavePorOmision } from './brain/staging.ts';
 import type { StagingExtra } from './brain/staging.ts';
@@ -76,7 +76,7 @@ export async function stagingDeCorrida(agent: ImportAgent, id: string, destino: 
 	const llave = llaveDe(def);
 	const host = agent.host(id);
 	const actuales = await host.filasActuales(destino);
-	const sheet = def.actuales instanceof SpreadBase ? def.actuales : null;
+	const sheet = def.actuales instanceof Sheet ? def.actuales : null;
 	const idField = sheet?.idField ?? 'id';
 
 	const archivos = run.archivos.filter((f) => f.destino?.tipo === 'filas' && f.destino.formato === destino && f.filas.length);

@@ -1,4 +1,4 @@
-import { parseBatch, parseListQuery, parseLookupQuery, parseResolve, SpreadBaseError } from '@spreadbase/server';
+import { parseBatch, parseListQuery, parseLookupQuery, parseQueryRequest, parseResolve, SpreadBaseError } from '@spreadbase/server';
 
 /**
  * Controlador de productos.
@@ -72,7 +72,7 @@ class ProductsController {
 	/** GET /api/products/sheet/:id/position */
 	async position(req, res) {
 		try {
-			res.json(await this.service.sheet.position(req.params.id, parseListQuery(req.query)));
+			res.json(await this.service.sheet.position(req.params.id, parseListQuery(req.query), { user: req.user }));
 		} catch (error) {
 			this.#fail(res, error);
 		}
@@ -81,7 +81,19 @@ class ProductsController {
 	/** GET /api/products/sheet/:id */
 	async get(req, res) {
 		try {
-			res.json(await this.service.sheet.get(req.params.id));
+			res.json(await this.service.sheet.get(req.params.id, { user: req.user }));
+		} catch (error) {
+			this.#fail(res, error);
+		}
+	}
+
+	/**
+	 * POST /api/products/sheet/query — las tres lecturas de una consulta (SB-44):
+	 * `{ op: 'page' | 'values' | 'position', sql, … }`.
+	 */
+	async query(req, res) {
+		try {
+			res.json(await this.service.runQuery(parseQueryRequest(req.body), { user: req.user }));
 		} catch (error) {
 			this.#fail(res, error);
 		}

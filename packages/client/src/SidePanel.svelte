@@ -26,7 +26,7 @@
 </script>
 
 <aside
-	class="flex min-h-0 w-96 shrink-0 flex-col overflow-hidden rounded-box border border-base-300 bg-base-100 text-sm xl:w-[480px]"
+	class="flex min-h-0 w-80 shrink-0 flex-col overflow-hidden rounded-box border border-base-300 bg-base-100 text-sm lg:w-96 xl:w-[480px]"
 	aria-label={title}
 >
 	<header class="flex items-start justify-between gap-3 px-4 pt-4 pb-3">

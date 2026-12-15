@@ -7,6 +7,7 @@
  */
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { SpreadBase, parseBatch, postgresSource, types } from '@spreadbase/server';
+import type { Sheet } from '@spreadbase/server';
 import type { BatchInput, Row, SheetHandlers } from '@spreadbase/server';
 import { createPool } from '../support/postgres.ts';
 
@@ -61,7 +62,7 @@ const columns = {
 
 let seq = 100;
 function sheet(opts: { policy?: 'merge' | 'strict'; handlers?: SheetHandlers; view?: boolean } = {}) {
-	return new SpreadBase({
+	return new SpreadBase().createSheet({
 		id: 'products',
 		allowInsert: true,
 		allowDelete: true,
@@ -79,7 +80,7 @@ function sheet(opts: { policy?: 'merge' | 'strict'; handlers?: SheetHandlers; vi
 }
 
 const WRITABLE = ['name', 'sku', 'price', 'status', 'since'];
-const query = (q: Partial<Parameters<SpreadBase['list']>[0]> = {}) => ({ offset: 0, limit: 100, sort: null, filters: {}, search: '', ...q });
+const query = (q: Partial<Parameters<Sheet['list']>[0]> = {}) => ({ offset: 0, limit: 100, sort: null, fixedFilters: {}, search: '', ...q });
 
 /** Edición como la manda el cliente: `from`/`to` del campo y `base` con lo demás que leyó. */
 const edit = (row: Row, field: string, to: unknown) => ({
@@ -115,7 +116,7 @@ describe('lectura', () => {
 
 	it('filtra por columna y busca sin distinguir acentos ni mayúsculas', async () => {
 		const s = sheet();
-		expect((await s.list(query({ filters: { status: ['active'] } }))).total).toBe(3);
+		expect((await s.list(query({ fixedFilters: { status: ['active'] } }))).total).toBe(3);
 		expect((await s.list(query({ search: 'camion' }))).rows.map((r) => r.id)).toEqual(['p1']);
 		expect((await s.list(query({ search: 'GRUA' }))).rows.map((r) => r.id)).toEqual(['p2']);
 		expect((await s.list(query({ search: 'tra-003' }))).rows.map((r) => r.id)).toEqual(['p3']);
@@ -124,7 +125,7 @@ describe('lectura', () => {
 	it('da la posición de una fila en la consulta, o null si la excluye', async () => {
 		const s = sheet();
 		expect(await s.position('p3', query({ sort: { field: 'price', dir: 'asc' } }))).toEqual({ id: 'p3', position: 2, total: 5 });
-		expect(await s.position('p2', query({ filters: { status: ['active'] } }))).toEqual({ id: 'p2', position: null, total: 3 });
+		expect(await s.position('p2', query({ fixedFilters: { status: ['active'] } }))).toEqual({ id: 'p2', position: null, total: 3 });
 	});
 
 	it('la huella cambia con cualquier escritura en una columna escribible, venga de donde venga', async () => {
@@ -152,7 +153,7 @@ describe('tablas grandes (SB-35)', () => {
 		monto: { type: types.NUMBER, label: 'Monto' }
 	};
 	const big = (opts: { count?: 'exact' | 'auto' | 'estimate'; deferredJoinFrom?: number } = {}) =>
-		new SpreadBase({ id: 'big', columns: bigColumns, source: postgresSource({ pool, table: BIG, ...opts }) });
+		new SpreadBase().createSheet({ id: 'big', columns: bigColumns, source: postgresSource({ pool, table: BIG, ...opts }) });
 
 	beforeEach(async () => {
 		await pool.query(`
@@ -185,7 +186,7 @@ describe('tablas grandes (SB-35)', () => {
 	});
 
 	it('un salto hondo con unión diferida da las mismas filas que el OFFSET de siempre', async () => {
-		const q = query({ sort: { field: 'monto', dir: 'desc' }, filters: { grupo: ['g3'] }, offset: 12000, limit: 50 });
+		const q = query({ sort: { field: 'monto', dir: 'desc' }, fixedFilters: { grupo: ['g3'] }, offset: 12000, limit: 50 });
 		const plain = await big({ count: 'exact', deferredJoinFrom: Infinity }).list(q);
 		const deferred = await big({ count: 'exact', deferredJoinFrom: 0 }).list(q);
 		expect(deferred.rows.map((r) => r.id)).toEqual(plain.rows.map((r) => r.id));
@@ -193,7 +194,7 @@ describe('tablas grandes (SB-35)', () => {
 	});
 
 	it('una llave integer viaja como texto: se ordena como número y el lote del cliente la edita', async () => {
-		const s = new SpreadBase({ id: 'big', columns: { ...bigColumns, id: { ...bigColumns.id, readOnly: true } }, source: postgresSource({ pool, table: BIG }) });
+		const s = new SpreadBase().createSheet({ id: 'big', columns: { ...bigColumns, id: { ...bigColumns.id, readOnly: true } }, source: postgresSource({ pool, table: BIG }) });
 		const { rows } = await s.list(query({ sort: { field: 'id', dir: 'asc' }, offset: 8, limit: 3 }));
 		expect(rows.map((r) => r.id)).toEqual(['9', '10', '11']);
 		// Lo que manda el cliente: el id y la huella tal como los leyó.

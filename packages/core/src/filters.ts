@@ -3,7 +3,7 @@
  * casillas) o por una condición (`>`, «contiene», «entre»…). Uno por columna;
  * entre columnas se combinan con Y.
  *
- * Viajan en `?where=<JSON>` (§5.1). Son independientes de los filtros fijos
+ * Viajan en `?columnFilters=<JSON>` (§5.1). Son independientes de los filtros fijos
  * `?<campo>=a,b` (SB-28), que siguen igual y se suman.
  */
 import type { ColumnType } from './schema.ts';
@@ -155,18 +155,20 @@ export function checkFilter(filter: ColumnFilter, type: ColumnType): string | nu
 	return null;
 }
 
-/** `?where=[…]` → filtros; lanza con un mensaje si no es una lista de `{ field, op }`. */
-export function parseWhere(raw: string): ColumnFilter[] {
-	let parsed: unknown;
-	try {
-		parsed = JSON.parse(raw);
-	} catch {
-		throw new Error('where debe ser JSON: [{ "field", "op", "value" }]');
+/** `?columnFilters=[…]` → filtros; lanza con un mensaje si no es una lista de `{ field, op }`. */
+export function parseColumnFilters(raw: string | unknown[]): ColumnFilter[] {
+	let parsed: unknown = raw;
+	if (typeof raw === 'string') {
+		try {
+			parsed = JSON.parse(raw);
+		} catch {
+			throw new Error('columnFilters debe ser JSON: [{ "field", "op", "value" }]');
+		}
 	}
-	if (!Array.isArray(parsed)) throw new Error('where debe ser una lista');
+	if (!Array.isArray(parsed)) throw new Error('columnFilters debe ser una lista');
 	return parsed.map((f, i) => {
 		if (!isRecord(f) || typeof f.field !== 'string' || typeof f.op !== 'string') {
-			throw new Error(`where[${i}] debe ser { field, op, value?, value2?, values? }`);
+			throw new Error(`columnFilters[${i}] debe ser { field, op, value?, value2?, values? }`);
 		}
 		const out: ColumnFilter = { field: f.field, op: f.op as FilterOp };
 		if (f.value !== undefined) out.value = f.value as ColumnFilter['value'];

@@ -38,7 +38,7 @@ import type {
 } from '@spreadbase/core';
 import { NotFoundError, SpreadBaseError, ValidationError } from '../errors.ts';
 import type { ImportFormat } from '../imports.ts';
-import { SpreadBase } from '../SpreadBase.ts';
+import { Sheet } from '../SpreadBase.ts';
 import { compararExtracciones } from '../extraction/compare.ts';
 import { extraerDeterminista } from '../extraction/deterministic.ts';
 import { extraerConLLM, textoDePagina } from '../extraction/llm.ts';
@@ -992,8 +992,8 @@ export class ImportAgent {
 				const def = this.formats.get(formato)?.def;
 				if (!def) throw new Error(`No existe el formato «${formato}»`);
 				if (!def.actuales) return { filas: [], nota: 'La app no expone las filas actuales de este destino' };
-				if (def.actuales instanceof SpreadBase) {
-					const page = await def.actuales.list({ offset: 0, limit: limite, sort: null, filters: {}, search: buscar }, ctx.contexto);
+				if (def.actuales instanceof Sheet) {
+					const page = await def.actuales.list({ offset: 0, limit: limite, sort: null, fixedFilters: {}, search: buscar }, ctx.contexto);
 					return { total: page.total, filas: page.rows };
 				}
 				const rows = await def.actuales({ buscar, limite }, ctx.contexto);
@@ -1361,8 +1361,8 @@ export class ImportAgent {
 				const def = this.formats.get(formato)?.def;
 				if (!def?.actuales) return null;
 				const run = await leerRun();
-				if (def.actuales instanceof SpreadBase) {
-					return (await def.actuales.list({ offset: 0, limit: 100_000, sort: null, filters: {}, search: '' }, run.contexto)).rows;
+				if (def.actuales instanceof Sheet) {
+					return (await def.actuales.list({ offset: 0, limit: 100_000, sort: null, fixedFilters: {}, search: '' }, run.contexto)).rows;
 				}
 				return [...(await def.actuales({ buscar: '', limite: 100_000 }, run.contexto))];
 			},

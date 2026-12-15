@@ -279,7 +279,7 @@ export class GridController {
 	 * Un solo valor y no dos booleanos: comparten el mismo hueco junto a la
 	 * hoja, así que abrir uno cierra el otro por construcción.
 	 */
-	sidePanel = $state<'changes' | 'filters' | 'groups' | null>(null);
+	sidePanel = $state<'query' | 'changes' | 'filters' | 'groups' | null>(null);
 	changesFilter = $state<ChangesFilter>('all');
 
 	/**
@@ -322,6 +322,15 @@ export class GridController {
 		this.sidePanel = this.sidePanel === 'filters' ? null : 'filters';
 	}
 
+	/** El panel de consulta (SB-44): el editor SQL de la hoja. */
+	get queryOpen(): boolean {
+		return this.sidePanel === 'query';
+	}
+
+	toggleQuery(): void {
+		this.sidePanel = this.sidePanel === 'query' ? null : 'query';
+	}
+
 	closeSidePanel(): void {
 		this.sidePanel = null;
 	}
@@ -331,7 +340,9 @@ export class GridController {
 	/** Orden de la persona. `null`: el de la hoja en el servidor. */
 	sort = $state<SortSpec | null>(null);
 	/** Filtros por columna de la persona: uno por columna, se combinan con Y. */
-	where = $state<ColumnFilter[]>([]);
+	columnFilters = $state<ColumnFilter[]>([]);
+	/** Búsqueda de la caja de la barra (SB-44): en las columnas `searchable` (o las de texto) y el id. */
+	search = $state('');
 
 	/** La fuente ordena y filtra en el servidor: el encabezado lo ofrece. */
 	get queryable(): boolean {
@@ -340,15 +351,15 @@ export class GridController {
 
 	/** La consulta vigente (orden y filtros), para cada petición de filas. */
 	get query(): QueryState {
-		return { sort: this.sort, where: this.where };
+		return { sort: this.sort, columnFilters: this.columnFilters, search: this.search };
 	}
 
 	get activeFilterCount(): number {
-		return this.where.length;
+		return this.columnFilters.length;
 	}
 
 	filterOf(field: string): ColumnFilter | null {
-		return this.where.find((f) => f.field === field) ?? null;
+		return this.columnFilters.find((f) => f.field === field) ?? null;
 	}
 
 	/** Ordena por una columna; `null` vuelve al orden de la hoja. Recarga desde el inicio. */
@@ -359,13 +370,20 @@ export class GridController {
 
 	/** Pone (o con `null` quita) el filtro de una columna. Recarga desde el inicio. */
 	setFilter(field: string, filter: ColumnFilter | null): Promise<void> {
-		const rest = this.where.filter((f) => f.field !== field);
-		this.where = filter ? [...rest, { ...filter, field }] : rest;
+		const rest = this.columnFilters.filter((f) => f.field !== field);
+		this.columnFilters = filter ? [...rest, { ...filter, field }] : rest;
 		return this.applyQuery();
 	}
 
 	clearFilters(): Promise<void> {
-		this.where = [];
+		this.columnFilters = [];
+		return this.applyQuery();
+	}
+
+	/** Busca en la hoja (SB-44). Recarga desde el inicio. */
+	setSearch(search: string): Promise<void> {
+		if (search === this.search) return Promise.resolve();
+		this.search = search;
 		return this.applyQuery();
 	}
 
@@ -375,7 +393,7 @@ export class GridController {
 	 */
 	loadValues(field: string, signal?: AbortSignal): Promise<ValuesResult> | null {
 		if (!this.remote?.values) return null;
-		return this.remote.values(field, { where: this.where.filter((f) => f.field !== field) }, signal).then((result) => {
+		return this.remote.values(field, { columnFilters: this.columnFilters.filter((f) => f.field !== field), search: this.search }, signal).then((result) => {
 			// En un `lookup`, el nombre de cada id de la lista (SB-21).
 			this.rememberLabels({ labels: result.labels ? { [field]: result.labels } : undefined });
 			return result;
@@ -434,7 +452,7 @@ export class GridController {
 	/** Recuerda la consulta en la pestaña (volver a la lista la conserva) y recarga. */
 	private async applyQuery(): Promise<void> {
 		try {
-			sessionStorage.setItem(this.queryStorageKey, JSON.stringify({ sort: this.sort, where: this.where }));
+			sessionStorage.setItem(this.queryStorageKey, JSON.stringify({ sort: this.sort, columnFilters: this.columnFilters, search: this.search }));
 		} catch {
 			// Sin almacenamiento (modo privado, SSR): solo no se recuerda.
 		}
@@ -447,7 +465,7 @@ export class GridController {
 	private restoreQuery(): void {
 		this.sort = this.config.sort ?? null;
 		if (!this.queryable) return;
-		let saved: { sort?: SortSpec | null; where?: ColumnFilter[] } | null = null;
+		let saved: { sort?: SortSpec | null; columnFilters?: ColumnFilter[]; search?: string } | null = null;
 		try {
 			const raw = sessionStorage.getItem(this.queryStorageKey);
 			saved = raw ? JSON.parse(raw) : null;
@@ -458,7 +476,8 @@ export class GridController {
 		// Solo lo que sigue siendo filtrable: una columna que ya no está se olvida.
 		const filterable = new Set(this.columns.filter((c) => c.filterable).map((c) => c.field));
 		if (saved.sort === null || (saved.sort && filterable.has(saved.sort.field))) this.sort = saved.sort;
-		if (Array.isArray(saved.where)) this.where = saved.where.filter((f) => f && filterable.has(f.field));
+		if (Array.isArray(saved.columnFilters)) this.columnFilters = saved.columnFilters.filter((f) => f && filterable.has(f.field));
+		if (typeof saved.search === 'string') this.search = saved.search;
 	}
 
 	// -- historial ----------------------------------------------------------
@@ -2094,7 +2113,7 @@ export class GridController {
 			for (let i = 0; i < wanted.length; i += 200) {
 				const ids = wanted.slice(i, i + 200);
 				const page = await this.remote.loadPage(
-					{ offset: 0, limit: ids.length, where: [{ field: this.idField, op: 'in', values: ids }] },
+					{ offset: 0, limit: ids.length, columnFilters: [{ field: this.idField, op: 'in', values: ids }] },
 					new AbortController().signal
 				);
 				this.rememberLabels(page);
@@ -2227,13 +2246,18 @@ export class GridController {
 		return { creates, updates, deletes: [...this.deletedRows, ...marked] };
 	}
 
-	async save(): Promise<SaveResult> {
+	/**
+	 * Guarda. `confirmLeavesScope`: la persona ya aceptó dejar de ver filas que
+	 * su vista no incluirá al guardar (SB-44); sin él, el servidor no guarda y
+	 * el resultado es `confirm`.
+	 */
+	async save(options: { confirmLeavesScope?: boolean } = {}): Promise<SaveResult> {
 		this.validateAll();
 		if (this.errors.size > 0) {
 			return { status: 'invalid', issues: this.errorList };
 		}
 		const source = this.config.dataSource;
-		if (isRemoteSource(source)) return this.saveRemote();
+		if (isRemoteSource(source)) return this.saveRemote(options);
 		if (!source.save) {
 			return { status: 'error', message: 'Esta grilla no tiene una operación de guardado configurada.' };
 		}
@@ -2445,12 +2469,13 @@ export class GridController {
 		console.groupEnd();
 	}
 
-	private async saveRemote(): Promise<SaveResult> {
+	private async saveRemote(options: { confirmLeavesScope?: boolean } = {}): Promise<SaveResult> {
 		const remote = this.remote!;
 		if (!remote.saveBatch) {
 			return { status: 'error', message: 'Esta grilla no tiene una operación de guardado configurada.' };
 		}
-		const batch = this.buildBatch();
+		const batch: BatchRequest = this.buildBatch();
+		if (options.confirmLeavesScope) batch.confirm = { leavesScope: true };
 		if (batch.creates.length + batch.updates.length + batch.deletes.length === 0) {
 			return this.conflicts.size > 0
 				? { status: 'error', message: 'Solo quedan filas en conflicto: resuélvelas en el panel de cambios antes de guardar.' }
@@ -2499,6 +2524,13 @@ export class GridController {
 				}
 			};
 		} catch (err) {
+			// Dejaría de ver filas (SB-44): no se guardó nada; la persona decide.
+			const code = (err as { code?: string } | null)?.code;
+			if (code === 'leaves_scope') {
+				const left = ((err as { details?: { left?: unknown[] } }).details?.left ?? []).length;
+				this.failedAttempt = null;
+				return { status: 'confirm', reason: 'leaves_scope', message: err instanceof Error ? err.message : '', rows: left };
+			}
 			// Red o servidor: el mismo lote reintentará con la misma llave.
 			this.failedAttempt = { body, key };
 			this.debug('guardar falló (el reintento usará la misma llave)', { error: err, key });
@@ -2571,6 +2603,21 @@ export class GridController {
 			this.forgetRowState(key);
 			this.draftKeys.add(key);
 			this.total = Math.max(0, this.total - 1);
+		}
+
+		// Guardadas que ya no se ven con la vista de quien guardó (SB-44): salen de la hoja.
+		for (const gone of response.left ?? []) {
+			const key = gone.key ?? String(gone.id);
+			const at = this.rowIndex.get(key);
+			if (at !== undefined) this.rows.splice(at, 1);
+			this.detached.delete(key);
+			this.detachedAt.delete(key);
+			this.createdKeys.delete(key);
+			this.createdOrder = this.createdOrder.filter((k) => k !== key);
+			this.baseline.delete(key);
+			this.forgetRowState(key);
+			this.draftKeys.add(key);
+			if (!gone.key) this.total = Math.max(0, this.total - 1);
 		}
 
 		// Avisos: qué cambió el otro usuario, ya con el valor que quedó en la fila.

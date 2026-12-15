@@ -78,6 +78,7 @@ its own tests, and to make OpenCollect its first consumer.
 | **SB-23** | **Client columns on top of the server schema** (2026-09-28). The server defines the sheet (SB-12), but what belongs to the screen —what to do on click, a width, a title— is decided in the client: `new Sheet(url, { columns, actions })`. `columns[field]` is a **patch** merged over the server column, or a **function** that receives it and returns the final one; the field is never renamed. A field that is not in the schema is a **client-only** column (`at: 'start' \| 'end'`), always read-only: there is nowhere to save it. `actions` is a **shortcut**: each action is an `action` column at the beginning (`__action_0`…), to which the `columns` settings are then applied like to any other. Underneath it is a single pure function, `applyColumnOverrides` | ✅ |
 | **SB-24** | **A toolbar in three sections, extensible** (2026-09-28). From left to right: **editing** (undo, clipboard, rows, reload, discard; icon only, what does not fit moves to ⋮), **actions** (Save and the page's own buttons, with text; never hidden) and **panels** (Filters, Groups, Changes; at the far right). Custom buttons are passed in `toolbar={{ actions: [{ label, icon, onclick, variant, disabled }] }}`; `variant` is `outline` by default, because the primary action of the view is usually Save. Also, the invisible rows that the toolbar and `PanelButton` use to measure their buttons go inside a clipped box: left loose, they overflowed and gave a horizontal scroll to the page containing the sheet | ✅ |
 | **SB-40** | 🟡 **PROPOSAL / PENDING — does not exist yet.** **Formula columns in JS** (2026-11-13). A read-only column whose value is a function `(row) => value` written by whoever builds the sheet, with a declared result type. Runs in isolated workers (`isolated-vm`, the `aggy_isolated_runtime` model), never inside the server and never as user SQL. Recommendation: **materialized** into a real column when the row is saved (filter, sort and index in Postgres), plus **scheduled recompute** for time-dependent formulas and a **full recompute** when the formula changes. Full design in §4.6 (in English) | 🟡 Proposal |
+| **SB-44** | ✅ **Implemented in `feat/sb-44` (2026-12-14), pending approval.** **Per-person view and query results** (2026-12-13). **Decided (Sergio, 14-dic):** (1) the `view` option of `postgresSource` also accepts a function `` (ctx) => sql`…` ``, the sheet's base `select` for that person; every read becomes `WITH t AS NOT MATERIALIZED (…) …` on top of it, without a parser; the `/batch` lock stays on the real table and `get(id)` through the view decides the scope; the read methods of the source receive the context. It replaces the read handler first proposed (`handlers.rows`/`read`). (2) One way to write SQL in the whole library: the `sql` tagged template (values interpolated, never `$n` nor `params` for the developer; `sql.unsafe` for SQL already checked by the host). (3) `const sb = new SpreadBase({ pool })` is the database and `sb.createSheet(config)` makes each sheet, from now on and without backward compatibility (`new SpreadBase(config)` stops being a sheet). (4) `` sheet.query(sql`<condition>`, { columns, sort, offset, limit, … }, ctx) ``, the sheet's read with one more condition outside `t`, editable; `columns` only chooses what is shown. (5) `where` means SQL; the SB-33 header filters are renamed (proposed `columnFilters`) and the SB-28 fixed filters become `fixedFilters`, without transition. (6) `` sb.query(sql`…`, { sort, offset, limit }) ``, free SQL, read-only, `{ rows, columns, total }`. (7) Under a condition, the three reads (page, checkbox values, position for «go to row») carry it (P3, option A). (8) The client: a sheet opens already with a condition or gets one from the query panel (`sheet.setQuery`, `QueryPanel`); a read-only result is `new Sheet({ query })`; an editable query opens in its own sheet, never in a result viewer (no `sheetUrl`); the search box in every server sheet; the «Dejarás de ver N filas» confirmation. Full design, decisions taken while implementing and performance in §4.7 (in English) | ✅ |
 | **SB-39** | **Icons taken from the data and actions with the row's text** (2026-11-11). Five pieces that an app (Aggy OS) solved with its own patches: **(1)** `avatar.iconField`: the **name** of a `registerIcons` icon comes from a field, along the same path as `image` —in `text`, from the same row; in `lookup`, from the chosen record: the server sends it by id in `Page.icons` together with `labels` and `images`, and the search mini table and `Field` take it the same way—. It is called `iconField` and not `icon` because `icon` is already the column's **fixed** icon and changing its meaning would break whoever uses it; the suffix says the value is a field. Fallback: photo → record icon → initials → fixed icon → generic; empty or unknown falls back to the usual. It is drawn as an SVG with `currentColor` (follows the theme). **(2)** `Option.icon`: an icon before the label in the cell and in the list of a `select`. **(3)** The list does not show the value on the right if it equals the label. **(4)** The `labels`/`images`/`icons` of a range (and the `labels` of `/values`) are stored by the controller in a single place (`rememberLabels`), so a hand-written `RemoteDataSource` delivers them just like `Sheet(url)`; before, only `Sheet` read them and the search of a `lookup` opened filtered by the id. **(5)** `ColumnAction.label` accepts `(row) => string` («#1042»); it is repainted when the row is edited. Example `/stages`; §4.4; tests IC-1…IC-11, `avatar.test.ts`, `remoteLabels.test.ts` and `protocol/api.read` | ✅ |
 | **SB-38** | **Files as a cell value: `FILE` with `FileRef` and `FOLDER`; long text** (2026-10-09). The canonical value of a file is `{ url, name, type, size }` (`FileRef`, core). The legacy Spanish shape `{ url, nombre, tipo, tamano }` is still read (deprecated; removed in the next major). A bare URL (SB-30) is still valid and is shown by its name. `FOLDER` is a list of `FileRef`. They validate an `http(s)` URL/path and a name; `CellValue` accepts them and `sameValue` compares them as JSON with sorted keys (no false conflicts). Uploading in a `file` cell leaves the `FileRef` (clean name, real type and size from `POST /upload/:field`); in `folder`, «Subir» ("Upload") adds several, ✕ removes, ↗ opens or downloads. `postgresSource` stores them as JSON in `jsonb` or `text` and reads them as an object; `mongoSource`, as a subdocument or a list. A folder cannot be filtered. `text` with `multiline: true` is shown with its type (MD/JSON) and its first line and is edited in a large viewer with «Formatear JSON» ("Format JSON"). In the assistant (SB-36 §8), an `adjuntar` destination with `columna` puts the file in that column of the row it matches by name (or by `destino.fila`). `04-tipos-de-columna.md` §3 | ✅ |
 | **SB-37** | **Reserved** (2026-10-08): the agent engine and the dedicated server live outside this repo, in a private project. The library does not depend on them. | — |
@@ -89,7 +90,7 @@ its own tests, and to make OpenCollect its first consumer.
 | **SB-31** | **Sheet settings for filtered views and dialogs** (2026-09-30). `columns: { field: { hidden: true } }` removes a column from the view (the one the context already states: the customer, in that customer's record form). **Fixed filters** (SB-28) are now also values of new rows (`GridConfig.fixedValues`): a row inserted in the filtered sheet is born inside the filter even if its column is hidden. `actions: [{ …, variant: 'primary' }]`: the per-row button with the accent color, like the page's primary action. Cell editors are mounted inside an open `<dialog>`: `Field` works inside a modal window. Tests AC-7, AC-8 and `columns.test.ts` | ✅ |
 | **SB-30** | **File uploads; file column** (2026-09-30). `upload: { storage, maxSize?, accept?, allow? }` on `image` columns and the new `FILE` type. The destination is configurable: `diskStorage({ dir, publicUrl })` (a server folder) or a custom one with `save(file, ctx) → url` (a bucket). `POST /upload/:field` (in `sheetRouter`, or `sheetUpload(sheet)` alongside hand-written routes) receives the bytes as they are and returns the URL; the cell stores it with the batch, like any change. The **value is still text** (the URL): the file is stored at `<random folder>/<clean name>` and the cell shows the name, which is the end of the URL. Engine security: real type by content, maximum size, random name, SVG and HTML never; `serve()` with `nosniff`, CSP and download for what is not an image, PDF or text. §4.5; tests UP-1…UP-7 and AR-1…AR-5 | ✅ |
 | **SB-29** | **Thumbnail before the text: photo, initials or icon** (2026-09-29). Option `avatar: { image?, initials?, icon?, shape? }` on `text` and `lookup` columns. Fallback order: the photo; if there is none or the link does not load, the initials (if `initials`); otherwise, the icon; otherwise, a generic one (a person if round, a building if square). In a `lookup` the photo is the chosen record's: the server sends it by id in `Page.images` together with `labels`; in text, from another field of the same row. Initials without corporate forms or articles («Transportes del Norte SA de CV» → «TN») and with a stable color per text (8 theme tones). Lucide icons by name, extensible with `registerIcons`. It is presentation: the value, what is copied, searched and saved is still the text or the id; no HTML from the data. §4.4; tests AV-1…AV-7 | ✅ |
-| **SB-28** | **Fixed filters for a sheet** (2026-09-29): `new Sheet(url, { filters: { customer_id: id } })` sends those filters on every read of rows and position, like the protocol's per-column filters. It shows a part of the resource —a customer's account statement— with the same server sheet. The local draft belongs to that part (its id includes the filters). It is a view, not a permission. Example `/basic?status=inactive`; test AC-7. With it, `FormState.set(field, value, label)` for a `lookup` that arrives already chosen | ✅ |
+| **SB-28** | **Fixed filters for a sheet** (2026-09-29): `new Sheet(url, { fixedFilters: { customer_id: id } })` (named `filters` until SB-44) sends those filters on every read of rows and position, like the protocol's per-column filters. It shows a part of the resource —a customer's account statement— with the same server sheet. The local draft belongs to that part (its id includes the filters). It is a view, not a permission. Example `/basic?status=inactive`; test AC-7. With it, `FormState.set(field, value, label)` for a `lookup` that arrives already chosen | ✅ |
 | **SB-27** | **Writing to the sheet from outside** (2026-09-29): `grid.commands.setValues([{ rowKey, field, value }])`, for the toolbar's custom buttons (SB-24) and for pages that distribute, clear or fill in values. It goes through the same path as typing: the type interprets the value, it is validated, it stays as a pending change and **a single ⌘Z** undoes it; with the sheet mounted, it repaints it (before, `setCellValueByKey` changed the data but the cell kept showing the old value). Example: «Límite en cero» ("Limit to zero") in `/basic`; test AC-6 | ✅ |
 | **SB-26** | **Contract kit** (2026-09-29): package `@spreadbase/testing` with `sheetContract()`, which an app runs against each of its sheets: five cases over HTTP (same field, another field, deleting what was edited, idempotent retry, external write) that prove its connection to the engine preserves concurrency. The full suite still belongs to SpreadBase; the app does not repeat it. §7.1 | ✅ |
 | **SB-25** | **Forms with the sheet's columns and editors** (2026-09-29). `Field` and `FormState` are exported like `Toolbar`: a form reads the columns from a sheet's schema (or from its own list), and each field uses the complete cell type —`parse`, `format`, `validate` and the **same editor**, anchored to the field, which acts as host the way jspreadsheet does—. That way a date or a record is picked and validated the same in the sheet and in a new-record form. Per-column settings only in the form with `columns` (e.g. `readOnly: false` to capture at creation what the sheet no longer lets you change). §4.3 | ✅ |
@@ -124,8 +125,10 @@ service's own domain methods.
 // cases.service.ts
 import { SpreadBase, types } from '@spreadbase/server';
 
+const sb = new SpreadBase({ pool }); // the database, once per app (SB-44)
+
 export class CasesService {
-	readonly portfolio = new SpreadBase({
+	readonly portfolio = sb.createSheet({
 		id: 'cases.portfolio',
 		idField: 'id',
 		allowInsert: false,
@@ -136,7 +139,7 @@ export class CasesService {
 			promise_amount: { type: types.NUMBER, label: 'Promesa', min: 0, precision: 2, prefix: '$' },
 			promise_date:   { type: types.DATE,   label: 'Fecha promesa' }
 		},
-		source: postgresSource({ pool, view: 'v_portfolio' }),                       // reading
+		table: 'cases', view: 'v_portfolio',                                         // reading (or view: (ctx) => sql`…`, SB-44)
 		handlers: { updateMany: (changes, ctx) => this.updateMany(changes, ctx) },  // writing (SB-3)
 		policy: 'merge'
 	});
@@ -189,7 +192,7 @@ skips the controller layer; the engine stays in the service.
 
 ```ts
 // quickstart: "that easy"
-app.use('/api/contacts', sheetRouter(new SpreadBase({ id: 'contacts', columns, source: memorySource(rows) })));
+app.use('/api/contacts', sheetRouter(new SpreadBase().createSheet({ id: 'contacts', columns, rows })));
 
 // real module: behind authentication, passing the user to the batch
 router.use('/portfolio', authenticate, sheetRouter(casesService.portfolio, {
@@ -592,6 +595,685 @@ declaration the sheet sees:
 4. Whether the Studio preview runs in the same isolated runtime (recommended)
    or in the browser.
 
+### 4.7 Per-person view and query results (SB-44) — ✅ IMPLEMENTED (branch `feat/sb-44`, pending approval)
+
+> Proposed 2026-12-13, decided by Sergio on 2026-12-14 (§4.7.1–§4.7.4, P1–P4,
+> R1–R3), implemented on 2026-12-14 in the branch `feat/sb-44` (not
+> committed): decisions taken while implementing, performance and what the
+> consumers must change in §4.7.9.
+> Why: Aggy needs the host to write the **read** SQL of a sheet (access views per
+> person, filters checked by QRY1), the same way it already writes the SQL of its
+> writes in the handlers; and it needs the result of a SQL query to be shown in
+> the same sheet component (Aggy specs, VIS1 `decisiones.md`, VIS-D13…VIS-D18,
+> VIS.10, VIS.11). Reviewed against the code of 0.1.4 (`SpreadBase.ts`,
+> `postgresSource.ts`, `http.ts`, client `Sheet`/`types.ts`).
+
+#### 4.7.1 Server: a per-person `view` in `postgresSource` — ✅ decided (Sergio, 14-dic)
+
+> **Decided by Sergio on 2026-12-14** (see the note at the top of §4.7 for
+> what else is decided). It replaces the read handler first proposed here
+> (`handlers.rows`, later called `read`). Also discarded: a handler that
+> returns an object «to execute» (`sb.select(...)`/`sb.query(...)`): the six
+> reads happen in different requests, each with a different SQL, so the
+> handler cannot execute anything once.
+
+Today the developer writes the SQL of the writes (`insertMany`/`updateMany`/
+`deleteMany`), but to read can only name a fixed `view`, the same for
+everybody. **The same `view` option now also accepts a function** of the
+request context, which returns the base `select` of the sheet for that person,
+written with the `sql` tag (§4.7.2; the first version returned `{ sql, params }`):
+
+```js
+postgresSource({
+	pool,
+	table: 'leads',                       // where it locks and writes (unchanged)
+	view: (ctx) => sql`select * from leads_v c where c.branch_id = any(${ctx.user.branches})`
+})
+// In Aggy: view: (ctx) => sheetRows(ctx, sheet), the same function QRY1 uses for its `with`.
+```
+
+It reads like today («the sheet reads from this view»); it is a definition,
+not an action, so it does not look like something that runs once; and it does
+not clash with the write handlers nor with Aggy's `read` handler (which
+transforms rows after executing). It is SQL, so it lives in the Postgres
+source; another source (Mongo) would have its own form of `view`. It may be
+async. **With a string, or without `view`, nothing changes.**
+
+##### No parser: the select is treated as a table
+
+`postgresSource` never looks inside the view. Today every read puts the view's
+name after `FROM` and adds its own part on top (lines are of 0.1.4):
+
+| Read | `postgresSource.ts` | Today |
+|---|---|---|
+| Page | 351–374 | `SELECT <columns>, md5(…) AS "rowVersion" FROM v WHERE <filters> ORDER BY … LIMIT … OFFSET …` (361); deep pages first fetch the ids (358–360, SB-35) |
+| Count | 323–332 | `EXPLAIN … FROM v WHERE …` (325), then `count(*)` if small (330) |
+| Filter values | 395–410 | `SELECT <col> AS value, count(*) FROM v WHERE … GROUP BY 1 … LIMIT` |
+| `get(id)` | 334–343 | `SELECT <columns> FROM v WHERE id = $1` |
+| `position(id)` | 376–391 | `row_number() OVER (ORDER BY …)` over `v`; fallback `count(*)` (389) |
+| `/batch` lock | 482–484 | `SELECT 1 FROM <table> WHERE id = ANY($1) ORDER BY id FOR UPDATE` (the **table**, not the view) |
+
+With a function, the only change is that `v` becomes `t` and every read is
+prefixed with `WITH t AS NOT MATERIALIZED (<view.sql>)`. That is what Postgres
+does with a real view: it inlines the stored select as a subquery and pushes
+the outer `where id = $2`, filters and order down to the table's indexes.
+A parser would only be needed to **change the inside** of the select; nothing
+here does: everything new goes **outside**, on `t`. QRY1's parser stays where
+it is (checking SQL written by a person or the Buddy).
+
+Example. Table `leads`: `lead_1` Ana López (b_cumbres), `lead_2` Luis Pérez
+(b_morones), `lead_3` Pedro Ruiz (b_cumbres). Ana's view:
+`select * from leads_v c where c.branch_id = any($1)` with `[['b_cumbres']]`.
+
+```sql
+-- page
+WITH t AS NOT MATERIALIZED (select * from leads_v c where c.branch_id = any($1))
+SELECT "id"::text AS "id", "name", "branch_id",
+       md5(jsonb_build_array("name", "branch_id")::text) AS "rowVersion"
+FROM t ORDER BY t."id" LIMIT $2 OFFSET $3
+-- params [['b_cumbres'], 50, 0]  →  lead_1, lead_3
+
+-- get('lead_2')
+WITH t AS NOT MATERIALIZED (select * from leads_v c where c.branch_id = any($1))
+SELECT … FROM t WHERE "id" = $2
+-- params [['b_cumbres'], 'lead_2']  →  nothing: 404, and in /batch a `not_found` conflict
+```
+
+The filter values of «Branch» give only `b_cumbres (2)`.
+
+- **CTE and not `FROM (<sql>) t`:** the deep page (358–360) and the fallback
+  of `position` read the source twice; with the CTE the view's text appears
+  once. `NOT MATERIALIZED` (PG ≥ 12) lets the planner inline it. A view
+  whose `sql` starts with its own `WITH` is valid inside the CTE.
+- **`$n` numbering: the library's job** (decided with the `sql` tag, §4.7.2).
+  The view comes as a `` sql`…` `` fragment with its values apart; each read is
+  composed as one fragment (view + its own parts: filters, search, page) and
+  numbered once at the end. Today's code already numbers its own parameters
+  with a counter (`where(query, start)` and its `param()`, 258–264); the
+  fixed numbers of `list` (`LIMIT $n+1 OFFSET $n+2`), `position` (`$1` for the
+  id), `get` and `values` move to the same mechanism. Nothing is pasted into
+  the text and the developer never writes `$n`.
+- **A trailing `;` is removed** (inside a `WITH` it would break).
+- `orderBy()` (287–297) qualifies the column with the view on purpose (see
+  its comment); it qualifies it with `t`.
+
+##### The context has to reach the source
+
+Today the source never receives the context:
+- `source.ts` (19–28): `list(query)`, `get(id)`, `position(id, query)`,
+  `values(field, query, limit)` have no `ctx`.
+- `SpreadBase.ts`: `list` calls `this.source.list(query)` without it (176);
+  `values` the same (226); `get(id)` and `position(id, query)` of the engine do
+  not even accept it; inside `/batch`, `read()`, `withVersions` and
+  `validateBatch` call `source.get(id)` without it.
+- `http.ts`: `/:id/position` and `/:id` (171, 174) pass no context; nor do the
+  controllers of the `postgres` example and OpenCollect.
+
+**Proposal:** the read methods of `SheetSource` gain an optional last `ctx`
+(`list(query, ctx?)`, `get(id, ctx?)`, `position(id, query, ctx?)`,
+`values(field, query, limit, ctx?)`) and `transaction(fn, ctx?)`.
+`postgresSource` already builds its operations with `bind(db)` (321); it
+becomes `bind(db, ctx)`, which resolves the view once (for the request, or for
+the whole transaction of a batch). The engine passes the context it already
+has; `get(id, context = {})` and `position(id, query, context = {})` gain it;
+`sheetRouter` passes `context(req)` to both. `memorySource` and `mongoSource`
+ignore it.
+
+**Fail closed:** if a controller forgets the context, `view({})` gets no
+`user`; the function must throw, never return the whole table (documented, and
+so the example does it).
+
+##### What breaks (rules for whoever writes the view)
+
+1. **Transformed columns = read-only.** `rowVersion` (178–184) is the md5 of
+   the writable columns read by name from `t`; `from`/`base` are compared with
+   those values. If the view returns `upper(name) AS name`, the sheet sees «ANA
+   LÓPEZ», the edit's `from` does not match the stored «Ana López» and there
+   are false conflicts. A transformed or masked column must be `readOnly`.
+   The view must expose every column of the definition (and `versionColumn`,
+   if any); a missing one fails on every read (42703, rethrown as
+   `view: the select has no column "x"`). Same rule as a Postgres view today.
+2. **A select that is not simple loses the indexes.** The planner inlines `t`
+   only without `ORDER BY`, `LIMIT`, `DISTINCT`, `GROUP BY`, window functions
+   or its own `WITH`. With them it still works, but each read scans the whole
+   select: with 1 million leads and `order by created_at` inside, `get('lead_2')`
+   reads the million instead of one index entry. An inner `order by` is
+   useless (the sheet orders outside); `limit 100` makes the person's universe
+   100 rows. With an `exists` to access tables the SB-35 deferred join no
+   longer scans only the index, but still avoids reading the full rows of the
+   jump. The count estimate (`EXPLAIN`, 325) works the same (it already runs
+   with params).
+3. **`GROUP BY` = not a sheet.** The rows are no longer rows of the table:
+   there is no id nor fingerprint to edit them. That is a read-only result,
+   not a sheet (same as a grouped Postgres view today).
+4. **Repeated names.** `select *` of a join with two `id` columns makes every
+   read fail with «column reference "id" is ambiguous».
+
+##### In `/batch`: the lock does not change
+
+- `lock(ids)` stays on the **real table**, by id (`FOR UPDATE` needs a real
+  table). Whether a row is inside the person's universe is decided by the
+  `get(id)` the engine does next, through `t`. It may lock, for the duration
+  of the batch, an id the person cannot see; it reveals nothing.
+- **Update** of an id outside: `read()` finds nothing → conflict `not_found`
+  with `remote: null`. It does not say whether the row exists. The handlers
+  never receive it.
+- **Delete** of an id outside: today «not found» counts as «already deleted»
+  (`result.deleted`, no conflict). Nothing is deleted and nothing leaks, but
+  the client removes the row from its window until it reloads.
+- `validateBatch` reads the current row through the same view.
+- **Insert** as today, with one catch: after writing, the engine
+  re-reads the row (`withVersions` with handlers, `get` inside
+  `postgresSource.insert` without them). Through the view, a new row that
+  falls **outside** the scope (e.g. an owner not set) is not found and today
+  that **throws** → 500 and the whole batch is rolled back. The same happens
+  with an **update that takes the row out of the scope** (VIS.4/VIS.11:
+  changing «Branch»): `update` throws «does not appear in the view after
+  updating it». Solution in §4.7.8, point 3 (confirm, then `left`).
+- The SB-8 events carry no row data (`{ sheet, op, id, fields, rowVersion }`):
+  nothing to filter there. Aggy's `rowEvents` with data (VIS.10) is outside
+  the library.
+
+##### Lookup, values and the rest
+
+- `lookup` columns: the name comes from `lookup.byIds(ids, ctx)` of the other
+  resource, which applies its own rule (VIS.10). The view does not touch it.
+- `values` (SB-33): `FROM t … GROUP BY`; the checkbox list only shows values of
+  rows inside the view.
+- Passwords (SB-22): masking is done by the engine on every row, so it also
+  applies to rows read through `t`.
+
+#### 4.7.2 Names: `new SpreadBase({ pool })` and `sb.createSheet(config)` — ✅ decided (Sergio, 14-dic)
+
+**Decided (Sergio, 14-dic): the final design from now on, without backward
+compatibility.** (A first version of this decision, the same day, added
+`createBase`/`createSheet` next to today's `new SpreadBase(config)`; it was
+replaced by this one.) `SpreadBase` is the **database**; the sheets come out
+of it:
+
+```js
+import { SpreadBase, sql } from '@spreadbase/server';
+
+const sb = new SpreadBase({ pool, collation: 'es-x-icu' });       // the database, once per app
+
+const products = sb.createSheet({
+	...productsSheet,                                              // id, columns, policy…
+	table: 'products',                                             // where it locks and writes
+	view: (ctx) => sql`select * from v_products p where p.owner_id = ${ctx.user.id}`,
+	handlers: { insertMany, updateMany, deleteMany }
+});
+
+await sb.query(sql`select status, count(*) as n from products group by status`, { offset: 0, limit: 50 });  // §4.7.4
+```
+
+- `new SpreadBase(config)` **stops being a sheet**. What it returns today (the
+  sheet engine: `list`, `values`, `batch`, `query`…) is what `createSheet`
+  returns; `sheetRouter(sheet)` takes it the same way.
+- **Proposal for the details (to settle when implementing):**
+  - Options of the base: `pool` and what is per database today in
+    `postgresSource` (`collation`, `count`, `exactCountUpTo`,
+    `deferredJoinFrom`, `idempotencyTable`, `idempotencyTtlHours`).
+  - Options of each sheet: the definition plus `table`, `view`,
+    `versionColumn`, `createId` and `handlers`. `postgresSource` stops being
+    public: the base builds it.
+  - Memory and Mongo: `new SpreadBase()` (memory; `createSheet({ …, rows })`)
+    and `new SpreadBase({ mongo: db })` (`createSheet({ …, collection, filter })`).
+    The same `sb.createSheet` for the three.
+
+**What it touches** (`new SpreadBase(` today, a grep of 2026-12-14):
+
+| Where | Files |
+|---|---|
+| `server` | `SpreadBase.ts` (the class is split: base + sheet), `index.ts` (exports), comments of `postgresSource.ts` and `mongoSource.ts` |
+| Examples | `postgres` (`products.service.js`, `users.service.js`), `cases/cases.service.ts`, `basic/index.ts` and its `README.md`, `catalog/index.ts`, `stages/index.ts`, `showcase/index.ts`, `import-assistant/planes.ts` |
+| Tests | `tests/postgres/` (`source`, `filtros`, `orden`, `password`, `lookup`, `archivos`), `tests/mongo/` (`source`, `filtros`, `archivos`, `asistente`, `contrato`), `tests/protocol/api.upload.test.ts` |
+| Docs | `01-diseno.md` (§4.1 and examples), `02-fuentes-transacciones-handlers.md`, `03-lookup.md` |
+| Aggy | `aggy_server/src/os/sheets.service.ts` (one sheet per table: one `sb` per account) |
+| OpenCollect | `modules/`: `customers` (2), `payments`, `contracts`, `stages`, `aggy/whatsapp/channels`, `charges`, `imports` (2), `cases` (4), `catalogs`, `users` |
+
+##### One way to write SQL: the `sql` tag — ✅ decided (Sergio, 14-dic)
+
+Decided: no `params` and no `$1, $2…` in front of the developer. Values are
+written in place, with interpolation. A plain template literal
+(`` `x = ${value}` ``) is **not** valid: JavaScript pastes the value into the
+text before the library sees it, and that is SQL injection. The form is a
+**tagged template**: the library receives the text pieces and the values
+separately and numbers the `$n` itself, when it composes the final query.
+Same idea and same name as `postgres.js` (`` sql`…` ``) and `slonik`.
+
+```js
+import { sql } from '@spreadbase/server';
+
+// view of a sheet (§4.7.1)
+view: (ctx) => sql`select * from leads_v c where c.branch_id = any(${ctx.user.branches})`
+
+// condition of sheet.query (§4.7.3): only the condition, without the word WHERE
+products.query(sql`city = ${city} and price > ${min}`, { sort, offset, limit }, ctx)
+
+// free SQL of sb.query (§4.7.4)
+sb.query(sql`select city, count(*) as n from leads group by city`, { sort, offset, limit })
+```
+
+- **One form in the whole library:** `view`, `sheet.query` and `sb.query`
+  only accept what `` sql`…` `` returns (an opaque object with pieces and
+  values). A plain string is rejected with a clear error («use ``sql`…` ``»),
+  so injection is impossible by construction, not by discipline.
+- **Values:** text, number, boolean, `null`, `Date` and arrays (for
+  `= any(${ids})`) go as parameters. `undefined` is an error (it is almost
+  always a bug).
+- **Fragments compose:** `` sql`a = ${x} and ${otherFragment}` `` inlines the
+  other fragment with its values. That is how the library builds every read:
+  `` sql`WITH t AS NOT MATERIALIZED (${view}) SELECT … FROM t WHERE (${where}) AND ${uiFilters} …` ``,
+  and numbers everything once at the end. **The numbering (view + condition +
+  UI filters + page) is the library's problem, never the developer's.**
+- **Identifiers:** `sql.ident('price')` → `"price"` (quoted), for a column
+  chosen at runtime. A value is never an identifier.
+- **SQL already checked by the host:** `sql.unsafe(text)` inserts text as is.
+  The name says it on purpose. Aggy uses it for what QRY1 returns after
+  checking and rewriting (QRY1 is the parser; the library does not parse).
+- **Without the word `where`** in `sheet.query`: the library writes
+  `WHERE (<condition>) AND <UI filters>`. A condition that starts with
+  `where` is rejected with «write the condition without WHERE», so there is
+  only one way to write it.
+- The library always wraps the developer's piece with parentheses and line
+  breaks (`(\n…\n)`): a `-- comment` at the end cannot comment out the rest,
+  and an `a or b` cannot escape the UI filters. A trailing `;` is removed.
+
+
+#### 4.7.3 `` sheet.query(sql`…`, { … }, ctx) ``: the sheet with one more condition — ✅ decided (Sergio, 14-dic)
+
+**Decided.** A method of its own, not an option of `list`. It is the same read
+of the sheet with one more condition, **outside** `t`:
+
+```sql
+WITH t AS NOT MATERIALIZED (<view(ctx)>)
+SELECT <columns>, md5(…) AS "rowVersion"
+FROM t
+WHERE (
+  <the condition>
+) AND <UI column filters, fixed filters and search>
+ORDER BY … LIMIT … OFFSET …
+```
+
+- **Editable:** the rows carry id and `rowVersion` exactly as `list` gives
+  them (same canonical formats, lookup `labels`, masked passwords), so they
+  are saved through `/batch` as always.
+- **Access cannot be skipped:** the condition goes outside `t`; it can only
+  narrow what `view(ctx)` already allows.
+- **Same condition everywhere:** the count, `values`, `position` and the next
+  pages carry the same condition.
+- **The library trusts the host.** It does not check the condition. In Aggy,
+  QRY1 checks it first (an `exists` against another table could otherwise be
+  used to learn about that table, even if it cannot add rows).
+
+Example (Ana, Cumbres):
+
+```js
+products.query(sql`city = ${'Monterrey'}`, { sort: { field: 'name', dir: 'asc' }, offset: 0, limit: 50 }, ctx)
+// → only Ana's leads (the view) that are also in Monterrey (the condition)
+```
+
+**Parameters:**
+
+| Parameter | What | Status |
+|---|---|---|
+| 1st argument | The condition: `` sql`…` `` over the columns of `t`, without the word `WHERE`, no `params` (§4.7.2) | ✅ P1, P2 (Sergio, 14-dic) |
+| `columns` | Names of columns to show; no expressions. It does **not** change the SQL: `rowVersion` hashes all the writable columns and `base` (SB-16) needs them; the rest are hidden in the client (like `hidden`, SB-31). The id always goes | ✅ P4 (Sergio, 14-dic) |
+| `sort`, `offset`, `limit` | As in `list` | proposal |
+| `fixedFilters`, `columnFilters`, `search` | The same as in `list` (fixed filters, header filters, search), so the UI keeps filtering on top | proposal |
+| 3rd argument `ctx` | The request context, for `view(ctx)` | proposal |
+
+What it does **not** take: joins, `group by`, `distinct`, `limit` or
+`order by` inside the condition. All that goes to `sb.query`.
+
+##### P1 — `where` is the SQL; the header filters are renamed — ✅ decided (Sergio, 14-dic)
+
+No backward compatibility: the quality of the library comes first. In the
+protocol, `where` today is the header filters of SB-33 (`ListQuery.where:
+ColumnFilter[]`, `?where=[…]`); they are renamed, with no transition, and
+`where` stays free for SQL. **Proposed name: `columnFilters`** (their type is
+already `ColumnFilter`; they are the filters of each column). In the URL:
+`?columnFilters=[…]`.
+
+What it touches (grep of 0.1.4):
+
+| Where | What |
+|---|---|
+| `core` | `protocol.ts` (`ListQuery.where`, comment of the URL); `filters.ts`: `parseWhere` → `parseColumnFilters`, its error messages and the comment `?where=` |
+| `server` | `http.ts`: `RESERVED`, `parseListQuery`, route comments; `SpreadBase.ts` `checkQuery` (`query.where`); `postgresSource.ts` `query.where` and the internal function `where()` → `whereClause()` (so the word only means SQL); `memorySource.ts` (cache key and filter); `mongoSource.ts` |
+| `client` | `types.ts` (`PageRequest.where`, `QueryState`, comments); `remote.ts` (`queryParams`, `values`); `GridController.svelte.ts` (`where` state and its methods, the query saved in `sessionStorage`: an old saved state is just ignored); `FiltersPanel.svelte`; `SpreadsheetGrid.svelte` |
+| tests | `tests/postgres/filtros.test.ts`, `tests/mongo/filtros.test.ts`, `tests/grid/filtros.test.ts`, `tests/postgres/lookup.test.ts`, `packages/client/src/history.property.test.ts` |
+| docs | `01-diseno.md` (SB-33 row, §5.1 routes), `02`…`05` where they mention `?where=` (not the SQL `WHERE`) |
+| consumers | Aggy: `aggy_web_os` (`apps/buddy/memorySource.ts` `req.where`, `apps/usuarios/users.svelte.ts`, `SheetWindow.svelte`, people sheet) and `aggy_server` tools that build `where` for the sheet; OpenCollect: no use found. They change when they update the version |
+
+**`filters` → `fixedFilters` — ✅ decided (Sergio, 14-dic), in the same
+change.** The fixed filters of SB-28 (`new Sheet(url, { fixedFilters: { customer_id: id } })` (named `filters` until SB-44),
+`ListQuery.filters`) next to `columnFilters` read ambiguous. In the URL they
+stay as they are (`?customer_id=…`, one parameter per column); only the name
+in code and types changes. What it touches:
+
+| Where | What |
+|---|---|
+| `core` | `protocol.ts` (`ListQuery.filters`), the comment in `schema.ts` |
+| `server` | `http.ts` (`parseListQuery` builds `filters`), `SpreadBase.ts` (`checkQuery`), `postgresSource.ts` (`where()`/`whereClause()`), `memorySource.ts` (cache key and filter), `mongoSource.ts` |
+| `client` | `Sheet.svelte.ts` (`SheetOptions.filters`, `client(filters)`, `fixedValues(filters)`, the draft key), `remote.ts` (`RemoteOptions.filters`, `filterParams`), `RecordForm` (uses `sheet.client(filters)`), `GridController.svelte.ts`, `SpreadsheetGrid.svelte`. Not the `filters` of `Toolbar.svelte` and `ChangesPanel.svelte`: those are the Filters panel and the change filter, other things |
+| tests | `tests/postgres/` (`filtros`, `lookup`, `archivos`, `password`, `orden`, `source`), `tests/mongo/` (`filtros`, `archivos`, `source`), `tests/support/planes.ts` |
+| examples and docs | `examples/frontend/src/routes/basic/+page.svelte`; `01-diseno.md` (SB-28, SB-31), `03-lookup.md` |
+| consumers | OpenCollect frontend: `receivables`, `customers/[id]` (5), `contracts/[id]`, `cases` (2), `cases/[id]` (2), all with `new Sheet(url, { filters })`. Aggy: the sheet calls of `aggy_server` that pass `filters` to `sheet.list` and the `aggy_web_os` pages with fixed filters (to grep when changing) |
+
+##### P3 — «Go to row» and the checkbox list with a condition — ✅ decided (Sergio, 14-dic): (A)
+
+**What they do today, on screen.**
+
+- **«Go to row»** (Changes panel, decision G-1): you click a pending change of a
+  row that is not loaded; the client asks the server the position of that row
+  in the current order and filters (`GET /:id/position?sort&where`) and scrolls
+  there.
+- **Checkbox list** (column menu, SB-33): you open the filter of «City»; the
+  client asks `GET /values/city?where=…` and shows each value with how many
+  rows have it, with the other filters applied.
+
+Both go to the sheet's own routes, with the UI filters. They know nothing of
+a condition written in the query panel: the condition travels only in the
+host's `fetch` (§4.7.5), which today only asks for pages.
+
+**What goes wrong with a condition on.** Products sheet, 3 000 rows: 40 in
+Monterrey, 900 in CDMX, the rest in other cities. Ana applies
+`city = 'Monterrey'`: the sheet shows 40 rows.
+
+- She opens the «City» filter: the list says *CDMX (900), Guadalajara (700),
+  Monterrey (40)…* — values of the whole sheet. She ticks CDMX and gets 0
+  rows, with no idea why.
+- She edits row `p_1520` (the 12th of the 40), scrolls away, and in the
+  Changes panel clicks «Go to row»: the server answers position 1 519 (its
+  place among the 3 000). The window of 40 rows has no position 1 519: it
+  lands at the end or on another row.
+
+**Decision (Sergio, 14-dic): (A).** The three reads (page, values and
+position) carry the condition, so the screen behaves the same with and
+without it.
+
+- **Client:** the host's `fetch` receives
+  `{ op: 'page' | 'values' | 'position', sql, … }` and the sheet uses it for
+  `loadPage`, `values` and `locate` while there is a condition (§4.7.5).
+- **Server:** the sheet gives the three reads with the condition, so the host
+  only routes them: `sheet.query(where, { … }, ctx)` (page),
+  `sheet.queryValues(where, field, { … }, ctx)` and
+  `sheet.queryPosition(where, id, { … }, ctx)` (names in proposal). In
+  `postgresSource` they are `values` and `position` with the condition
+  composed in the same `WHERE` (395–410 and 376–391, including the fallback
+  count at 389).
+- In Aggy, QRY1 checks the condition on each of the three calls.
+- With the example above: the «City» list says *Monterrey (40)* only, and
+  «Go to row» lands on the 12th row.
+
+Rejected: sending the condition to the sheet's own routes. The SQL would come
+from the browser straight to SpreadBase, which trusts what it gets.
+
+#### 4.7.4 `` sb.query(sql`…`, { sort, offset, limit }) ``: free SQL, read-only — ✅ decided (Sergio, 14-dic)
+
+```js
+sb.query(sql`select city, count(*) as n from leads group by city`, { sort: { field: 'n', dir: 'desc' }, offset: 0, limit: 50 })
+// runs: WITH q AS NOT MATERIALIZED (<sql>) SELECT * FROM q ORDER BY "n" DESC, 1 LIMIT $1 OFFSET $2
+```
+
+(The decision of 14-dic said `{ sql, params, … }`; with the `sql` tag, also
+decided on 14-dic, there are no `params`: the SQL is the first argument.)
+
+Returns `{ rows, columns: [{ name, type }], total }`, with the types taken
+from pg's metadata. Read-only; the sheet shows it in result mode (§4.7.5).
+Joins, `group by`, `distinct`, windows: anything.
+
+The library knows nothing about access: the SQL arrives already scoped. In
+Aggy, `getScopedSql` builds one `with` per table with the same `sheetRows`
+that feeds each sheet's `view(ctx)`.
+
+**Against the code (to settle before implementing):**
+
+1. **Types.** `Queryable.query` (`postgresSource.ts`, 7) only declares
+   `{ rows }`; `pg` also gives `fields` (`name`, `dataTypeID`). It becomes
+   `{ rows, fields? }`. OID → type: 16 `boolean`; 20, 21, 23, 700, 701, 1700
+   `number`; 1082 `date`; 1114, 1184 `datetime`; anything else `text`.
+2. **Formats.** `pg` turns `date` and `timestamp` into JS `Date` (with the
+   server's time zone) and `numeric`/`bigint` into strings. Before returning,
+   they are converted to the canonical format (`YYYY-MM-DD`,
+   `YYYY-MM-DD HH:mm`, numbers), using the metadata.
+3. **Stable order.** There is no id: `ORDER BY "city"` with ties pages with
+   repeated or skipped rows. Tiebreaker: the rest of the columns by position
+   (`ORDER BY "city", 1, 2, 3…`, skipping `json` types that cannot be
+   compared). `sort.field` must be a column of the result (from the
+   metadata) and is quoted with `ident`.
+4. **Total.** `SELECT count(*) FROM q` runs the whole query (with a
+   `group by`, all of it). Same modes as the sheet: exact up to
+   `exactCountUpTo`, `EXPLAIN` estimate above, corrected at the end.
+5. **Passwords and masks.** The engine does not mask here (there is no
+   sheet): a query that selects a `password` column returns the hash. It is
+   the host's job (VIS.10: QRY1 checks columns).
+
+#### Context: Aggy's `POST /tables/query`
+
+Not part of the library; how Aggy uses both:
+
+```js
+// POST /tables/query { sql: text, offset, limit, sort }
+const a = await query.analyzeSql(text);                      // QRY1
+if (a.editable) return sheetOf(a.table).query(sql.unsafe(a.where), { sort, offset, limit }, ctx);   // §4.7.3
+const scoped = await query.getScopedSql(text, user);         // QRY1: one `with` per table with sheetRows
+return sb.query(sql.unsafe(scoped.sql), { sort, offset, limit });                               // §4.7.4
+```
+
+#### 4.7.5 Client: a sheet with a condition, and the result mode — ✅ implemented
+
+**Where each thing opens (Sergio, 14-dic).** If the host's analysis says a
+query is editable («table Payments»), it opens **in that sheet**, with the
+condition applied: that is `sheet.query` of Payments, with its normal schema,
+column permissions, `/batch` and draft. If it is not editable, it opens as a
+**read-only result** (in Aggy, the Reports app). A result never replaces an
+open sheet, and a result viewer never connects to another sheet: there is no
+`sheetUrl` (the earlier proposal was withdrawn). **Future direction, not now:**
+one app will open both reports and sheets.
+
+The library needs two things: (1) a sheet that opens already with a condition,
+or gets one from the panel, and (2) the result mode.
+
+```ts
+// (1) The sheet with a condition: still editable, the same draft.
+const sheet = new Sheet('/api/tables/payments/sheet', {
+	query: {
+		// The three reads (page, values, position). In Aggy: POST /tables/query.
+		fetch: (request, signal) => api.post('/tables/query', request, { signal }),
+		sql: "status = 'late'" // optional: opens with it applied
+	}
+});
+await sheet.setQuery('amount > 1000');   // returns false and fills sheet.queryError if the host rejects it
+await sheet.setQuery(null);              // back to GET /
+
+// (2) A read-only result, without a sheet behind it.
+const report = new Sheet({ query: { fetch, sql: 'select status, count(*) as n from payments group by status' } });
+```
+
+What `fetch` receives (validated on the server with `parseQueryRequest`):
+
+```ts
+{ op: 'page', sql, offset, limit, sort, columnFilters, search }   // → QueryPage { rows, columns, total, offset, limit, sheet?, labels? }
+{ op: 'values', sql, field, sort, columnFilters, search }         // → ValuesResult (the checkbox list)
+{ op: 'position', sql, id, sort, columnFilters, search }          // → { position, total } («Go to row»)
+```
+
+- **Sheet with a condition.** The response must bring `sheet` equal to the open
+  sheet's id; otherwise `setQuery` fails with «La consulta no es un filtro de
+  esta hoja: ábrela como resultado (Reportes)». `loadPage`, `values` and
+  `locate` go through `fetch` (P3); `saveBatch`, uploads, lookups and the draft
+  stay the sheet's. `columns` of the response hides the rest (the id and the
+  client-only columns stay). With pending changes, `setQuery` refuses («Guarda
+  o descarta tus cambios…»). The new controller remounts the grid
+  (`{#key sheet.grid}`).
+- **Read-only result.** Columns and types come in the response
+  (`text`/`number`/`date`/`datetime`/`boolean`), all `readOnly`; the row key is
+  its position (`__row`); `persist: 'none'`; sort, header filters with
+  checkbox list, search and copy; the toolbar keeps only copy and reload.
+- **The first page is asked once.** `setQuery` fetches the first page to learn
+  the columns and the mode, and the grid reuses it when it asks for it: opening
+  a query costs one request, not two.
+- **Search box** (R1, every sheet that sorts and filters on the server):
+  `PageRequest.search`, `GridController.search`/`setSearch`, sent by `remote.ts`
+  in pages, values and positions, remembered with the sort and the filters in
+  the tab (`sessionStorage`). 300 ms after typing, Enter applies now, Escape
+  clears. `toolbar={{ search: false }}` hides it. Local sheets
+  (`LocalDataSource`) do not sort or filter on the server today, and the search
+  box follows that same capability (`queryable`).
+- **Leaving the scope when saving.** `controller.save()` returns
+  `{ status: 'confirm', reason: 'leaves_scope', rows }` on a `409`; the sheet
+  shows «Dejarás de ver N filas — Guardar de todos modos / Revisar»; the second
+  call is `save({ confirmLeavesScope: true })`. The rows in `left` leave the
+  window (a new row by its `key`).
+
+#### 4.7.6 Client: the «Consulta» side panel — ✅ implemented (revised 2026-12-15)
+
+Sergio rejected the first version (a strip above the sheet with a textarea and
+the instruction «sin WHERE»). Now:
+
+- **A side panel**, like Filters, Groups and Changes: the «Consulta» button
+  goes in the toolbar's **panels** section and opens the panel at the right, the
+  full height of the sheet; the sheet stays visible and usable at the left.
+  With a condition applied the button carries a dot (`status-primary`) even
+  with the panel closed. Applying does not close the panel. A read-only result
+  opens with the panel already open.
+- **A real SQL editor** (`sqlEditor.ts`, CodeMirror 6): monospace, line
+  numbers, syntax colors from a real SQL grammar (PostgreSQL dialect),
+  autocomplete of the sheet's columns (Ctrl+Space), brackets and quotes that
+  close themselves, undo/redo. Colors come from the daisyUI theme mixed with
+  the text color, so they read well in light and dark and with any primary.
+- **It explains itself, no instructions.** On a sheet the first line is fixed,
+  dimmed and not editable — `SELECT * FROM products WHERE` — and the cursor
+  starts on the line below: what is written is the condition of a real query
+  to that table. ⌘A selects only the condition; the fixed line cannot be
+  deleted or typed into. The name comes from `query.table` or the sheet's id.
+- Below: **Aplicar** (with its ⌘/Ctrl ↵ shortcut shown), **Limpiar** (removes
+  the condition) and, when it fails, **the Postgres error in line** (in
+  monospace) while the sheet stays as it was. «Aplicada» marks that the editor
+  shows what is applied.
+- **Why CodeMirror 6.** The library had no code editor. CodeMirror is modular
+  (only what is used: about 130 KB gzipped with SQL) and `QueryPanel` imports
+  it when the panel opens, so a sheet without queries downloads nothing.
+  Monaco weighs several MB and needs workers; a textarea with a highlight layer
+  has no completion or reliable undo.
+- API: `sheet.setQuery(sql | null, { sort? })`, `sheet.query`,
+  `sheet.queryError`, `sheet.queryLoading`, `sheet.toggleQueryPanel()`,
+  `sheet.queryTable`, `sheet.queryColumns`; `controller.toggleQuery()`;
+  `<SpreadsheetGrid queryPanel={snippet}>` and `toolbar.query: { active }`
+  (set by `<SpreadBase>`). `QueryPanel` is exported.
+- Found on the way and fixed: the toolbar measured its group dividers without
+  their margins (1 px instead of 17), so at 1024 and 900 px the editing buttons
+  ran under «Guardar» when a panel expanded. The side panel is `w-80` below
+  `lg` (it was `w-96` from 0), which leaves the sheet more room at 820 px; it
+  applies to the four side panels alike.
+- Server, in the same change: the reads of `sheet.query` now run like
+  `sb.query`, in their own `BEGIN READ ONLY` connection with
+  `statement_timeout` (`queryTimeout`, also for sheets), and a Postgres error in
+  the condition comes back as `QueryError` (400, `pgCode`) instead of a 500.
+
+#### 4.7.7 Tests — ✅ green
+
+- `tests/postgres/view.test.ts` (24): the `sql` tag (composition, `join` +
+  `unsafe` as QRY1 builds it, `undefined`, plain strings rejected); the six
+  reads through the per-person view; numbering of view values + fixed filters
+  + column filters + search + sort + deep page; exact and estimated count; a
+  view with its own `WITH` and a trailing `;`; no context → the view throws;
+  one `view(ctx)` per batch; a view that is not `sql`…`` or lacks a column;
+  update/delete outside the view; `409 leaves_scope` and its confirmation
+  (source and handlers, update and insert with `key`); `parseBatch` with
+  `confirm`; `sheet.query` (narrows, an `or` does not escape, a `-- comment`
+  does not cut, `columns`), `queryValues`, `queryPosition`, WHERE rejected;
+  `parseQueryRequest`; `sb.query` (types and formats from the metadata, total
+  in one pass, stable pagination with ties, `order`, filters, search, values,
+  page past the end, read-only, timeout, limit cap, `QueryError` with
+  `pgCode`, duplicate names, no pool).
+- `tests/grid/query.test.ts` (8, browser; Q-7 and Q-8 added on 2026-12-15 for
+  the side panel: lateral position, fixed first line, line numbers, colors,
+  ⌘/Ctrl+Enter, error in line, the dot on the button, no crowded toolbar, and
+  screenshots at 1440/1024/820 px in light and dark): Q-1 search box on `/cases`; Q-2 a
+  condition on products: total, checkbox list with only its values, editing
+  and saving, «Quitar»; Q-3 opening with `?where=` and an SQL the host rejects;
+  Q-4 «Go to row» under a condition, far and back; Q-5 the «Dejarás de ver 1
+  fila» dialog and its confirmation (as the product's owner); Q-6 the Report
+  tab: columns, total, checkbox list, filter, search, read-only.
+- The whole repo green after the renames (see §4.7.9).
+- Example: `/postgres` (products with a per-person view, the «Consulta» panel,
+  `?where=`, and the «Reporte» tab), backend `POST /api/postgres/products/sheet/query`.
+
+#### 4.7.8 Still to decide
+
+1. ~~**The name `rows`.**~~ and 2. ~~**SQL in a generic handler.**~~
+   Settled by §4.7.1 (Sergio, 14-dic).
+3. ~~**Rows that leave the scope after writing.**~~ Implemented as proposed:
+   `409 { code: 'leaves_scope', details: { left: [{ id, key?, op }] } }`,
+   nothing saved; resent with `confirm: { leavesScope: true }` (part of the
+   idempotency hash), saved, and `result.left: [{ id, key? }]`. Mongo returns
+   it too instead of throwing.
+4. **Delete of an id outside the select** counts as «already deleted»
+   (current rule; it leaks nothing).
+5. ~~**Read-only results with a page count.**~~ The library counts (§4.7.4).
+6. ~~**Export.**~~ Out of SB-44's scope (Sergio, 14-dic): its own SB.
+7. ~~**Editable result from another sheet.**~~ Withdrawn (Sergio, 14-dic):
+   an editable query opens in its own sheet with the condition; no `sheetUrl`.
+8. ~~**Draft in editable mode.**~~ The same draft as the sheet.
+9. ~~**Search and filters in result mode.**~~ All of them, in both modes, and
+   the search box on normal sheets (R1).
+10. ~~**Where an editable query comes from.**~~ From the engine, through
+    `sheet.query` (§4.7.3; §4.7.5).
+
+#### 4.7.9 Implementation (2026-12-14) — branch `feat/sb-44`, not committed
+
+**Decisions taken while implementing** (Sergio's rule: what gives the user more
+and performs best; nothing cut):
+
+| Decision | Why |
+|---|---|
+| **R3: names `sheet.query`, `sheet.queryValues`, `sheet.queryPosition`; `sb.query`, `sb.queryValues`.** | The three reads the host routes by `op`, each with the name of the read it replaces. |
+| **The context reaches the source as an optional last argument**, `ReadScope = { ctx, where }`, in `list`/`get`/`position`/`values`/`insert`/`update`, instead of `bind(db, ctx)`. | Same effect, fewer objects per request; the condition of `sheet.query` travels the same way. Memory and Mongo reject a `where` (400 `query_not_supported`): it is SQL. |
+| **`view(ctx)` is resolved once per context object** (a `WeakMap`): a request, or a whole batch (lock, validation, reads, re-reads), calls it once. | Aggy's `sheetRows` may be expensive; it is never called twice for the same request. |
+| **`SpreadBase` keeps accepting a hand-written `source`** in `createSheet({ source })`, and `postgresSource`/`mongoSource`/`memorySource` stay exported. | The escape hatch «write your own `SheetSource`» stays, and tests and odd cases keep working. The base builds the source by default. |
+| **Per-sheet Postgres options override the base's** (`collation`, `count`, `exactCountUpTo`, `deferredJoinFrom`). Mongo: `new SpreadBase({ mongo: { client, db, collation… } })` + `createSheet({ collection, filter, versionField, documentIdField })`. Memory: `new SpreadBase()` + `createSheet({ rows })`. | One `createSheet` for the three. |
+| **`sb.query` always read-only**: each read in its own connection with `BEGIN READ ONLY` and `SET LOCAL statement_timeout` (`queryTimeout`, default 5 000 ms; per call `timeout`). `limit` up to `queryMaxLimit` (5 000). Errors as `QueryError`: `query_timeout` (408, pg 57014), `query_read_only` (pg 25006), `query_failed`, with `details: { pgCode, position, detail, hint }` and the original message, for the host to translate (QRY1 asked for it: the four guarantees of Aggy's `query.run`). | The guarantees of `query.run` are not lost when moving to `sb.query`. |
+| **`sb.query` total in the same pass**: `count(*) OVER ()` in the page query. The page always sorts (stable order), so Postgres computes the whole result once anyway; a `group by` is not run twice. Counted apart only for a page past the end. `count: 'estimate'` uses the planner. | QRY1's point 7: no double execution. |
+| **`sb.query({ order })`**: the outer `order by` of the query as `sql`…`` over the output columns (QRY1 extracts it). `ORDER BY <order>, <every other column>`; `sort` (a header click) wins. | Wrapping in a `with` does not keep the inner order; pagination stays stable. |
+| **`sb.query` metadata cached** per text (types of the result: one `LIMIT 0` the first time; 200 entries). Duplicate column names: 400 «dales un alias». | A result's columns do not change between pages. |
+| **Rows leaving the scope** are detected in all sources: `insert`/`update` return `LeftRow` (`{ left: true, id }`) instead of throwing when the re-read does not find them. | One rule for Postgres (string or function view) and Mongo (filter). |
+| **The search box** goes before the panels, sized into the toolbar's width budget. | It joins sort and filters, which are server capabilities (`queryable`). |
+
+**Performance (EXPLAIN ANALYZE, median of 7, Postgres 16 in Docker, a cases
+sheet of 50 000 rows, sorted by days, page of 60; `tests/perf/sb44-explain.ts`):**
+
+| Read | Before (named view) | Now (named view) | Now, per-person view (2 of 10 handlers) | Before, fixed view equivalent to that person | Now, per-person view + `sheet.query` condition |
+|---|---|---|---|---|---|
+| Page (+ count) | 78.6 ms | 79.1 ms | 16.3 ms | 16.2 ms | 1.3 ms |
+| Deep page (offset 30 000) | 22.1 ms | 22.2 ms | 4.8 ms | 4.7 ms | 1.3 ms |
+| Filter values | 5.9 ms | 5.9 ms | 1.5 ms | 1.5 ms | 0.6 ms |
+| `position` | 29.9 ms | 29.7 ms | 5.9 ms | 5.9 ms | 1.3 ms |
+| `get(id)` | 0.02 ms | 0.02 ms | 0.03 ms | 0.03 ms | 0.03 ms |
+
+- Same SQL, same plans: the named view costs exactly what it did.
+- The per-person view costs **the same as a fixed Postgres view with that
+  filter inside**: `WITH t AS NOT MATERIALIZED (…)` is inlined; no overhead.
+- `sb.query` of a `group by` over the 50 000 rows (10 groups), page + total in
+  one pass: ~10–13 ms.
+
+**What the consumers must change** (no transition; see also §4.7.3 P1):
+
+- `new SpreadBase(config)` → `const sb = new SpreadBase({ pool })` once, and
+  `sb.createSheet({ ...definition, table, view, versionColumn, handlers })`
+  (or `{ source }`). The sheet type is `Sheet` (`import type { Sheet } from '@spreadbase/server'`).
+- `ListQuery.filters` → `fixedFilters`; `ListQuery.where` → `columnFilters`;
+  `?where=` → `?columnFilters=`; `parseWhere` → `parseColumnFilters`.
+- Client: `new Sheet(url, { filters })` → `{ fixedFilters }`; `sheet.client(filters)` keeps its argument;
+  `PageRequest.where`/`QueryState.where` → `columnFilters` (+ `search`);
+  `controller.where` → `controller.columnFilters`; a hand-written
+  `RemoteDataSource` receives `columnFilters` and `search`.
+- Controllers written by hand: pass the context to `sheet.get(id, ctx)` and
+  `sheet.position(id, query, ctx)` (needed with a per-person view).
+- A handler or source that reads after writing may now receive `LeftRow`.
+
 ---
 
 ## 5. Protocol
@@ -601,8 +1283,8 @@ declaration the sheet sees:
 | Method | Route | Response |
 |---|---|---|
 | `GET` | `/schema` | Columns (type, declarative rules, visual hints), `idField`, `allowInsert`, `allowDelete`, `policy` |
-| `GET` | `/?offset&limit&sort=field:asc\|desc&search=&where=[…]&<field>=a,b` | `{ rows, total, offset, limit, version }`. Order **always with an id tiebreaker**. `limit` ≤ 500. `where`: per-column filters in JSON (SB-33) |
-| `GET` | `/values/:field?where=[…]&<field>=a,b` | `{ values: [{ value, count }], truncated, labels? }`: distinct values of the column in the query, empty ones first (SB-33) |
+| `GET` | `/?offset&limit&sort=field:asc\|desc&search=&columnFilters=[…]&<field>=a,b` | `{ rows, total, offset, limit, version }`. Order **always with an id tiebreaker**. `limit` ≤ 500. `columnFilters`: per-column filters in JSON (SB-33; named `where` until SB-44) |
+| `GET` | `/values/:field?search=&columnFilters=[…]&<field>=a,b` | `{ values: [{ value, count }], truncated, labels? }`: distinct values of the column in the query, empty ones first (SB-33) |
 | `GET` | `/:id` | One row, with `rowVersion` |
 | `GET` | `/:id/position?…` | `{ id, position, total }` within the same query; `position: null` if the query excludes it |
 | `POST` | `/batch` | Save batch (§5.2). Accepts `Idempotency-Key` |
@@ -855,6 +1537,7 @@ concurrency: each browser has its own copy.
 | 27 | Agent engine (SB-37): outside this repo | ✅ |
 | 26 | SB-36 importer agent, server side (`packages/server/src/importAgent/`): `importAgent` with `ImportLLM.chat` (loop with tools, provider-neutral), `ImportRunStore` (`memoryRunStore`, with version control), `ImportRunner` (`inProcessRunner`), `ImportFileStorage` (`diskStorage` now with `read`/`remove`); destinations SB-34 format (`upsert`/`replace`), `adjuntar` and discard; 13 base tools; `importAssistantRoutes` with the contract in core (`ImportRun`…); example `/api/import-assistant` (scripted model; Gemini optional). `docs/05-asistente-importacion.md`. Client: `<ImportAssistant>` (4-step window: files, folders and zips opened in the browser with `jszip`; destination and instruction per file; analysis with chat; import in the background; Details with correct and retry) and `ImportAssistantState`; page `/import-assistant`; AI-1 and AI-2 in the browser | ✅ |
 | 25 | File extraction for SB-36 (`packages/server/src/extraction/`): block-based intermediate structure; method P (`pdfjs-dist` + `@napi-rs/canvas`: tables by alignment, hidden text and merged cells from the rendered page; Excel/CSV with `readXlsx`/`parseDelimited`/`locateTable`, which move from the client to core); method X with an injected `ImportLLM`; `compararExtracciones` cell by cell. Optional dependencies, imported on use. 24 tests (`tests/extraction/`), 3 with the real bulletin | ✅ |
+| 30 | Per-person view and query results (SB-44): `new SpreadBase({ pool })` + `sb.createSheet`, the `sql` tag, `view(ctx)`, `sheet.query` with its three reads, `sb.query` read-only, `409 leaves_scope`, `columnFilters`/`fixedFilters`, search box, query panel and result mode; 24 tests against the database and Q-1…Q-6 in the browser (§4.7) | ✅ (branch `feat/sb-44`, pending approval) |
 
 ### Known pending items
 

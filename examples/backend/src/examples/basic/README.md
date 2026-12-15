@@ -7,7 +7,7 @@ de datos) y la monta con `sheetRouter`. El servidor común la sirve en
 `/api/basic/contacts`.
 
 ```ts
-const contacts = new SpreadBase({ id: 'contacts', columns: { … }, source: memorySource({ rows }) });
+const contacts = new SpreadBase().createSheet({ id: 'contacts', columns: { … }, source: memorySource({ rows }) });
 router.use('/contacts', sheetRouter(contacts));
 ```
 

@@ -45,6 +45,7 @@ asistente retoma la corrida que la persona dejó a medias en ese `origen`.
 	import { onMount } from 'svelte';
 	import Upload from '@lucide/svelte/icons/upload';
 	import SpreadsheetGrid from './SpreadsheetGrid.svelte';
+	import QueryPanel from './QueryPanel.svelte';
 	import ImportAssistant from './ImportAssistant.svelte';
 	import type { Sheet } from './Sheet.svelte';
 	import type { DataGridTheme, GridToolbarConfig } from './types';
@@ -73,11 +74,21 @@ asistente retoma la corrida que la persona dejó a medias en ese `origen`.
 		if (assistantState) importAssistant?.onassistant?.(assistantState);
 	});
 
-	/** Con el atajo, la barra trae «Importar archivos» (después de Guardar y de los botones propios). */
+	/**
+	 * Con el atajo, la barra trae «Importar archivos» (después de Guardar y de
+	 * los botones propios). Con consultas (SB-44), el botón «Consulta» de los
+	 * paneles, marcado si hay una condición aplicada.
+	 */
 	const toolbarWithImport = $derived.by((): boolean | GridToolbarConfig => {
-		if (!importAssistant || importAssistant.button === false || toolbar === false) return toolbar;
-		const cfg: GridToolbarConfig = toolbar === true ? {} : toolbar;
-		return { ...cfg, actions: [...(cfg.actions ?? []), { label: 'Importar archivos', icon: Upload, onclick: () => (importOpen = true) }] };
+		if (toolbar === false) return toolbar;
+		const cfg: GridToolbarConfig = toolbar === true ? {} : { ...toolbar };
+		if (sheet.queryable) cfg.query = { active: !!sheet.query && !sheet.isResult };
+		// Un resultado de solo lectura (SB-44): copiar y recargar; nada que editar ni guardar.
+		if (sheet.isResult) return { groups: [['copy', 'copyRows'], ['reload']], changes: false, ...cfg };
+		if (importAssistant && importAssistant.button !== false) {
+			cfg.actions = [...(cfg.actions ?? []), { label: 'Importar archivos', icon: Upload, onclick: () => (importOpen = true) }];
+		}
+		return cfg;
 	});
 
 	function closed() {
@@ -93,8 +104,25 @@ asistente retoma la corrida que la persona dejó a medias en ese `origen`.
 </script>
 
 {#snippet body()}
+{#snippet queryPanel()}
+	<QueryPanel {sheet} onclose={() => sheet.grid?.closeSidePanel()} />
+{/snippet}
+
 {#if sheet.grid}
-	<SpreadsheetGrid config={sheet.grid.config} controller={sheet.grid} toolbar={toolbarWithImport} {fill} {theme} {title} {description} {legend} />
+	<!-- Una consulta nueva trae otro controlador (SB-44): la hoja se monta de nuevo con él. -->
+	{#key sheet.grid}
+		<SpreadsheetGrid
+			config={sheet.grid.config}
+			controller={sheet.grid}
+			toolbar={toolbarWithImport}
+			{fill}
+			{theme}
+			{title}
+			{description}
+			{legend}
+			queryPanel={sheet.queryable ? queryPanel : undefined}
+		/>
+	{/key}
 {:else}
 	<div class="flex min-h-40 items-center justify-center p-6" class:h-full={fill}>
 		{#if sheet.error}

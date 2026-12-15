@@ -199,13 +199,12 @@ class ProductsService {
 		 *   transaction, with its connection (`ctx.tx.db`).
 		 * - ENGINE: SpreadBase, with the batch rules.
 		 */
-		this.sheet = new SpreadBase({
+		// `orchestrator.sb = new SpreadBase({ pool })`: the database, once (SB-44).
+		this.sheet = orchestrator.sb.createSheet({
 			...productsSheet({ users: orchestrator.usersService }),
-			source: postgresSource({
-				pool: this.pool,
-				view: 'v_products', // the sheet reads from here
-				table: 'products' // locks here (FOR UPDATE) and writes here if there are no handlers
-			}),
+			table: 'products', // locks here (FOR UPDATE) and writes here if there are no handlers
+			// the sheet reads from here: a view's name, or the select of each person (SB-44)
+			view: (ctx) => (ctx.user.id === 'demo' ? sql`select * from v_products` : sql`select * from v_products p where p.owner_id = ${ctx.user.id}`),
 			handlers: {
 				insertMany: (items, ctx) => this.insertMany(items, ctx),
 				updateMany: (items, ctx) => this.updateMany(items, ctx),
@@ -542,12 +541,12 @@ A brands catalog edited as is. The source writes with its generic `UPDATE`,
 inside its transaction:
 
 ```js
-this.sheet = new SpreadBase({
+this.sheet = sb.createSheet({
 	id: 'brands',
 	allowInsert: true,
 	allowDelete: true,
 	columns: { id: { type: types.TEXT, label: 'ID' }, name: { type: types.TEXT, label: 'Marca', required: true } },
-	source: postgresSource({ pool: this.pool, table: 'brands' })
+	table: 'brands'
 });
 ```
 
@@ -559,7 +558,7 @@ and stores idempotency in memory. An error halfway through a batch is not rolled
 Good for demos, tests and the examples; not for production.
 
 ```js
-source: memorySource({ rows: seed, createId: (n) => `prd_${n}` })
+new SpreadBase().createSheet({ ...definition, rows: seed, createId: (n) => `prd_${n}` })
 ```
 
 ### 4.3 Mongo (Aggy's database)
@@ -575,19 +574,16 @@ import { MongoClient, ObjectId } from 'mongodb';
 
 const client = await new MongoClient(process.env.MONGO_URL).connect();
 
-this.sheet = new SpreadBase({
+const sb = new SpreadBase({ mongo: { client, db: 'aggy', collation: { locale: 'es', strength: 1 } } }); // sort ignoring accents and case
+
+this.sheet = sb.createSheet({
 	id: `datatable-${dataTableId}`,
 	allowInsert: true,
 	allowDelete: true,
 	columns,
-	source: mongoSource({
-		client,
-		db: 'aggy',
-		collection: 'datadocuments',
-		// Every read and write carries it; new documents are born with these fields.
-		filter: { accountId: new ObjectId(accountId), dataTableId: new ObjectId(dataTableId) },
-		collation: { locale: 'es', strength: 1 } // sort ignoring accents and case
-	}),
+	collection: 'datadocuments',
+	// Every read and write carries it; new documents are born with these fields.
+	filter: { accountId: new ObjectId(accountId), dataTableId: new ObjectId(dataTableId) },
 	handlers: {
 		updateMany: async (items, { tx }) => {
 			for (const { id, values } of items) {

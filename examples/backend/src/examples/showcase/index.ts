@@ -11,7 +11,7 @@ import { generateCustomers, generateTeam } from './seed.ts';
 const team = generateTeam();
 const fold = (s: string) => s.toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu, '');
 
-const customers = new SpreadBase({
+const customers = new SpreadBase().createSheet({
 	id: 'customers',
 	allowInsert: true,
 	allowDelete: true,

@@ -46,9 +46,11 @@ npm install @spreadbase/client
 // server.ts
 import express from 'express';
 import cors from 'cors';
-import { SpreadBase, memorySource, sheetRouter, types } from '@spreadbase/server';
+import { SpreadBase, sheetRouter, types } from '@spreadbase/server';
 
-const customers = new SpreadBase({
+const sb = new SpreadBase(); // in memory; new SpreadBase({ pool }) for Postgres
+
+const customers = sb.createSheet({
   id: 'customers',
   allowInsert: true,
   allowDelete: true,
@@ -66,12 +68,10 @@ const customers = new SpreadBase({
     mrr:    { type: types.NUMBER, label: 'MRR', prefix: '$', precision: 2, thousands: true },
     since:  { type: types.DATE,   label: 'Customer since' }
   },
-  source: memorySource({
-    rows: [
-      { id: '1', name: 'Ada Lovelace', email: 'ada@example.com', plan: 'pro', mrr: 99, since: '2024-03-01' },
-      { id: '2', name: 'Alan Turing', email: 'alan@example.com', plan: 'free', mrr: 0, since: '2025-01-15' }
-    ]
-  })
+  rows: [
+    { id: '1', name: 'Ada Lovelace', email: 'ada@example.com', plan: 'pro', mrr: 99, since: '2024-03-01' },
+    { id: '2', name: 'Alan Turing', email: 'alan@example.com', plan: 'free', mrr: 0, since: '2025-01-15' }
+  ]
 });
 
 const app = express();
@@ -179,29 +179,42 @@ Swap `memorySource` for `postgresSource`. It reads from a table or a view, locks
 
 ```ts
 import pg from 'pg';
-import { SpreadBase, postgresSource, types } from '@spreadbase/server';
+import { SpreadBase, sql, types } from '@spreadbase/server';
 
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
+const sb = new SpreadBase({ pool }); // the database: sheets come out of it
 
-const products = new SpreadBase({
+const products = sb.createSheet({
   id: 'products',
   columns: { /* … */ },
-  source: postgresSource({
-    pool,
-    table: 'products',          // locked and written on save
-    view: 'products_active',    // optional: what the sheet reads
-    versionColumn: 'updated_at' // optional: otherwise a hash of the row is used
-  })
+  table: 'products',            // locked and written on save
+  view: 'products_active',      // optional: what the sheet reads
+  versionColumn: 'updated_at'   // optional: otherwise a hash of the row is used
 });
+```
+
+The `view` can also be the `select` of each person (SB-44). Values go in with the `sql` tag, never pasted into the text:
+
+```ts
+const leads = sb.createSheet({
+  id: 'leads',
+  columns,
+  table: 'leads',
+  view: (ctx) => sql`select * from leads_v c where c.branch_id = any(${ctx.user.branches})`
+});
+
+// The same sheet with one more condition (still editable), and free read-only SQL:
+await leads.query(sql`city = ${'Monterrey'}`, { sort: { field: 'name', dir: 'asc' } }, ctx);
+await sb.query(sql`select city, count(*) as leads from leads group by city`, { limit: 50 });
 ```
 
 When writes need business rules (price history, soft deletes, side effects), add **handlers**. They run inside the same transaction, with its connection:
 
 ```ts
-new SpreadBase({
+sb.createSheet({
   id: 'products',
   columns,
-  source: postgresSource({ pool, table: 'products' }),
+  table: 'products',
   handlers: {
     insertMany: (items, { tx }) => service.create(items, tx),
     updateMany: (items, { tx }) => service.update(items, tx),
@@ -222,7 +235,7 @@ const sheet = new Sheet('/api/customers', {
     notes: { type: 'text', label: 'Notes', at: 'end' }      // client-only column
   },
   actions: [{ label: 'Open', icon: ExternalLink, onclick: (row) => goto(`/customers/${row.id}`) }],
-  filters: { plan: 'pro' },                                 // a fixed filter
+  fixedFilters: { plan: 'pro' },                            // a fixed filter
   frozenColumns: 1
 });
 ```

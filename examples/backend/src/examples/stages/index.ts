@@ -28,7 +28,7 @@ export const STAGES = [
 
 const stagesSource = memorySource({ rows: STAGES, createId: (n) => `st_${n}` });
 
-const stages = new SpreadBase({
+const stages = new SpreadBase().createSheet({
 	id: 'stages',
 	allowInsert: true,
 	columns: {
@@ -56,7 +56,7 @@ export const casesSource = memorySource({ rows: seedCases(), createId: (n) => `c
 
 const stageRows = () => stagesSource.all();
 
-const cases = new SpreadBase({
+const cases = new SpreadBase().createSheet({
 	id: 'stage-cases',
 	allowInsert: true,
 	columns: {

@@ -1,4 +1,4 @@
-import { SpreadBase, postgresSource, types } from '@spreadbase/server';
+import { types } from '@spreadbase/server';
 import { ValidationError } from '../../../common/errors.js';
 import { usersSheet } from './users.sheet.js';
 
@@ -40,10 +40,10 @@ class UsersService {
 		 * traducen el choque del correo único a un error de dominio. La contraseña
 		 * les llega ya como hash.
 		 */
-		const source = postgresSource({ pool: this.pool, table: 'users', createId: () => `usr_${crypto.randomUUID().slice(0, 8)}` });
-		this.sheet = new SpreadBase({
+		this.sheet = orchestrator.sb.createSheet({
 			...usersSheet,
-			source,
+			table: 'users',
+			createId: () => `usr_${crypto.randomUUID().slice(0, 8)}`,
 			handlers: {
 				insertMany: (items, { tx }) => this.#uniqueEmail(() => sequential(items, (i) => tx.insert(i.values))),
 				updateMany: (items, { tx }) => this.#uniqueEmail(() => sequential(items, (i) => tx.update(i.id, i.values)))

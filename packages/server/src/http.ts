@@ -1,16 +1,16 @@
 import express, { Router } from 'express';
 import type { Request } from 'express';
-import { parseWhere } from '@spreadbase/core';
-import type { BatchInput, ListQuery, LookupQuery } from '@spreadbase/core';
+import { parseColumnFilters } from '@spreadbase/core';
+import type { BatchInput, ListQuery, LookupQuery, QueryRequest } from '@spreadbase/core';
 import { SpreadBaseError, ValidationError } from './errors.ts';
 import { MAX_RESOLVE_TEXTS } from './SpreadBase.ts';
-import type { BatchContext, SpreadBase } from './SpreadBase.ts';
+import type { BatchContext, Sheet } from './SpreadBase.ts';
 
 const MAX_LIMIT = 500;
 const DEFAULT_LIMIT = 100;
 const LOOKUP_MAX_LIMIT = 100;
 const LOOKUP_DEFAULT_LIMIT = 50;
-const RESERVED = new Set(['offset', 'limit', 'sort', 'search', 'where']);
+const RESERVED = new Set(['offset', 'limit', 'sort', 'search', 'columnFilters']);
 
 function intParam(value: unknown, name: string, fallback: number, min: number, max: number): number {
 	if (value === undefined || value === '') return fallback;
@@ -24,11 +24,11 @@ function intParam(value: unknown, name: string, fallback: number, min: number, m
 const csv = (value: string): string[] => value.split(',').map((s) => s.trim()).filter(Boolean);
 
 /**
- * `?offset=0&limit=100&sort=dpd:desc&stage_code=early,late&search=grúas&where=[…]`
+ * `?offset=0&limit=100&sort=dpd:desc&stage_code=early,late&search=grúas&columnFilters=[…]`
  *
- * Todo parámetro que no sea de paginación, orden, búsqueda o `where` es un
- * filtro fijo por columna con valores separados por coma (SB-28). `where` son
- * los filtros de la persona, en JSON (SB-33).
+ * Todo parámetro que no sea de paginación, orden, búsqueda o `columnFilters`
+ * es un filtro fijo por columna con valores separados por coma (SB-28,
+ * `fixedFilters`). `columnFilters` son los filtros de la persona, en JSON (SB-33).
  */
 export function parseListQuery(query: Request['query']): ListQuery {
 	let sort: ListQuery['sort'] = null;
@@ -38,16 +38,16 @@ export function parseListQuery(query: Request['query']): ListQuery {
 		if (dir !== 'asc' && dir !== 'desc') throw new ValidationError('El sentido debe ser asc o desc');
 		sort = { field, dir };
 	}
-	const filters: Record<string, string[]> = {};
+	const fixedFilters: Record<string, string[]> = {};
 	for (const [key, value] of Object.entries(query)) {
 		if (RESERVED.has(key) || typeof value !== 'string') continue;
 		const values = csv(value);
-		if (values.length > 0) filters[key] = values;
+		if (values.length > 0) fixedFilters[key] = values;
 	}
-	let where: ListQuery['where'] = [];
-	if (typeof query.where === 'string' && query.where !== '') {
+	let columnFilters: ListQuery['columnFilters'] = [];
+	if (typeof query.columnFilters === 'string' && query.columnFilters !== '') {
 		try {
-			where = parseWhere(query.where);
+			columnFilters = parseColumnFilters(query.columnFilters);
 		} catch (err) {
 			throw new ValidationError((err as Error).message);
 		}
@@ -56,9 +56,9 @@ export function parseListQuery(query: Request['query']): ListQuery {
 		offset: intParam(query.offset, 'offset', 0, 0, Number.MAX_SAFE_INTEGER),
 		limit: intParam(query.limit, 'limit', DEFAULT_LIMIT, 1, MAX_LIMIT),
 		sort,
-		filters,
+		fixedFilters,
 		search: typeof query.search === 'string' ? query.search : '',
-		where
+		columnFilters
 	};
 }
 
@@ -122,7 +122,55 @@ export function parseBatch(body: unknown): BatchInput {
 		return { id: d.id, rowVersion: d.rowVersion };
 	});
 
-	return { creates, updates, deletes } as BatchInput;
+	const out = { creates, updates, deletes } as BatchInput;
+	if (body.confirm !== undefined) {
+		if (!isRecord(body.confirm)) throw new ValidationError('confirm debe ser { leavesScope?: boolean }');
+		if (body.confirm.leavesScope === true) out.confirm = { leavesScope: true };
+	}
+	return out;
+}
+
+/**
+ * The body of the host's query endpoint (SB-44): what the sheet in result
+ * mode asks, one of three reads with the same `sql`. Validates the shape; the
+ * SQL is the host's to check (Aggy: QRY1) before running it.
+ */
+export function parseQueryRequest(body: unknown): QueryRequest {
+	if (!isRecord(body)) throw new ValidationError('El cuerpo debe ser un objeto');
+	const { op, sql } = body;
+	if (op !== 'page' && op !== 'values' && op !== 'position') throw new ValidationError('op debe ser page, values o position');
+	if (typeof sql !== 'string' || sql.trim() === '') throw new ValidationError('sql debe ser un texto');
+	let sort: ListQuery['sort'] = null;
+	if (body.sort !== undefined && body.sort !== null) {
+		const s = body.sort as Record<string, unknown>;
+		if (!isRecord(s) || typeof s.field !== 'string' || (s.dir !== 'asc' && s.dir !== 'desc')) throw new ValidationError('sort debe ser { field, dir }');
+		sort = { field: s.field, dir: s.dir };
+	}
+	let columnFilters: ListQuery['columnFilters'] = [];
+	if (body.columnFilters !== undefined) {
+		try {
+			columnFilters = parseColumnFilters(body.columnFilters as unknown[]);
+		} catch (err) {
+			throw new ValidationError((err as Error).message);
+		}
+	}
+	const search = typeof body.search === 'string' ? body.search : '';
+	const state = { sort, columnFilters, search };
+	if (op === 'values') {
+		if (typeof body.field !== 'string') throw new ValidationError('field debe ser un texto');
+		return { op, sql, field: body.field, ...state };
+	}
+	if (op === 'position') {
+		if (typeof body.id !== 'string' && typeof body.id !== 'number') throw new ValidationError('id debe ser un texto');
+		return { op, sql, id: String(body.id), ...state };
+	}
+	return {
+		op,
+		sql,
+		offset: intParam(body.offset, 'offset', 0, 0, Number.MAX_SAFE_INTEGER),
+		limit: intParam(body.limit, 'limit', DEFAULT_LIMIT, 1, MAX_LIMIT),
+		...state
+	};
 }
 
 export interface SheetRouterOptions {
@@ -139,8 +187,8 @@ export interface SheetRouterOptions {
  * pide `new Sheet(url)` en el cliente.
  *
  *   GET  /schema
- *   GET  /?offset&limit&sort&search&where&<campo>=a,b
- *   GET  /values/:field?search&where&<campo>=a,b   (valores distintos, SB-33)
+ *   GET  /?offset&limit&sort&search&columnFilters&<campo>=a,b
+ *   GET  /values/:field?search&columnFilters&<campo>=a,b   (valores distintos, SB-33)
  *   GET  /lookup/:field?q&offset&limit    (columnas lookup, SB-21)
  *   POST /upload/:field                   (columnas image y file con upload, SB-30)
  *   POST /lookup/:field/resolve           (columnas lookup, SB-21)
@@ -148,7 +196,7 @@ export interface SheetRouterOptions {
  *   GET  /:id
  *   POST /batch          (acepta Idempotency-Key)
  */
-export function sheetRouter(sheet: SpreadBase, options: SheetRouterOptions = {}): Router {
+export function sheetRouter(sheet: Sheet, options: SheetRouterOptions = {}): Router {
 	const router = Router();
 	const context = (req: Request) => options.context?.(req) ?? {};
 	router.get('/schema', (_req, res) => {
@@ -168,10 +216,10 @@ export function sheetRouter(sheet: SpreadBase, options: SheetRouterOptions = {})
 	});
 	router.use(sheetUpload(sheet, options));
 	router.get('/:id/position', async (req, res) => {
-		res.json(await sheet.position(String(req.params.id), parseListQuery(req.query)));
+		res.json(await sheet.position(String(req.params.id), parseListQuery(req.query), context(req)));
 	});
 	router.get('/:id', async (req, res) => {
-		res.json(await sheet.get(String(req.params.id)));
+		res.json(await sheet.get(String(req.params.id), context(req)));
 	});
 	router.post('/batch', async (req, res) => {
 		const { result, replayed } = await sheet.batch(parseBatch(req.body), {
@@ -192,7 +240,7 @@ export function sheetRouter(sheet: SpreadBase, options: SheetRouterOptions = {})
  * `X-File-Name`. El límite de tamaño es el de la columna: lo que lo pasa se
  * corta sin leerlo entero. Devuelve `201 { url, name, type, size }`.
  */
-export function sheetUpload(sheet: SpreadBase, options: SheetRouterOptions = {}): Router {
+export function sheetUpload(sheet: Sheet, options: SheetRouterOptions = {}): Router {
 	// Desde aquí el esquema anuncia las columnas con `upload` (sin la ruta, el cliente no ofrece «Subir»).
 	sheet.markUploadsMounted();
 	const router = Router();

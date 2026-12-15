@@ -33,7 +33,7 @@ const PNG: FileRef = { url: '/uploads/docs/d4/frente.png', name: 'frente.png', t
 const change = (row: Row, field: string, to: unknown) => ({ id: String(row.id), rowVersion: row.rowVersion, changes: { [field]: { from: row[field] as never, to: to as never } } });
 
 const sheet = () =>
-	new SpreadBase({
+	new SpreadBase().createSheet({
 		id: 'archivos',
 		allowInsert: true,
 		columns: {
@@ -49,7 +49,7 @@ const sheet = () =>
 describe.skipIf(!client)('file y folder en MongoDB (SB-38)', () => {
 	it('lee el subdocumento y la lista (Int32 → número) y la URL suelta como texto', async () => {
 		const s = sheet();
-		const rows = (await s.list({ offset: 0, limit: 10, sort: null, filters: {}, search: '' })).rows;
+		const rows = (await s.list({ offset: 0, limit: 10, sort: null, fixedFilters: {}, search: '' })).rows;
 		expect(rows.find((r) => r.id === 'p1')).toMatchObject({ contrato: '/uploads/docs/a1/contrato.pdf', ficha: null, carpeta: null });
 		expect(rows.find((r) => r.id === 'p2')).toMatchObject({ ficha: { url: '/uploads/docs/b2/ficha.pdf', nombre: 'ficha.pdf', tipo: 'application/pdf', tamano: 2048 }, carpeta: [] });
 	});

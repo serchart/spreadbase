@@ -1,5 +1,37 @@
 # Changelog
 
+## Unreleased (SB-44, branch `feat/sb-44`)
+
+### Breaking
+
+- **`SpreadBase` is now the database; sheets come out of it.** `const sb = new SpreadBase({ pool })`
+  (Postgres), `new SpreadBase({ mongo: { client, db } })` or `new SpreadBase()` (memory), and
+  `sb.createSheet({ ...definition, table, view, handlers })` (or `{ source }`). The sheet type is
+  `Sheet`.
+- **Renames, without transition:** `ListQuery.filters` → `fixedFilters` (the fixed filters of
+  SB-28; client option `fixedFilters`), `ListQuery.where` → `columnFilters` (the header filters of
+  SB-33; `?columnFilters=`, `parseColumnFilters`, `PageRequest.columnFilters`,
+  `controller.columnFilters`).
+- Sources receive the request context (`ReadScope`) in their read methods; `insert`/`update`
+  may return `LeftRow`.
+
+### Added
+
+- **The `sql` tagged template**, the one way to write SQL in the library: values interpolated
+  and sent apart, fragments compose, `sql.ident`, `sql.unsafe`, `sql.join`, `toQuery`.
+- **Per-person view**: `view: (ctx) => sql`…`` reads every page, count, filter values,
+  position and row through that person's `select`, with no parser and no overhead.
+- **`sheet.query(where, options, ctx)`**, `queryValues`, `queryPosition`: the sheet with one
+  more condition, still editable.
+- **`sb.query(statement, options)`** and `sb.queryValues`: free read-only SQL with paging,
+  stable order (`order`), column filters, search and total in one pass; always `BEGIN READ ONLY`
+  with a timeout and a row cap; `QueryError` with the Postgres code.
+- **Rows leaving your view when saving**: `409 leaves_scope`, confirmed with
+  `confirm: { leavesScope: true }`; the client asks «Dejarás de ver N filas».
+- **Client**: a search box in every server sheet; `Sheet` options `query: { fetch, sql }`,
+  `sheet.setQuery(sql | null)`, `QueryPanel`, and read-only results with `new Sheet({ query })`.
+- `parseQueryRequest` for the host's query endpoint.
+
 ## 0.1.4
 
 ### Fixed

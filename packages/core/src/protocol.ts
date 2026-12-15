@@ -18,16 +18,16 @@ export type Version = string | number;
 /** Una fila tal como la devuelve el servidor: sus campos más el testigo de versión. */
 export type Row = Record<string, unknown> & { rowVersion: Version };
 
-/** `?offset&limit&sort=campo:asc|desc&search=&where=[…]&<campo>=a,b` */
+/** `?offset&limit&sort=campo:asc|desc&search=&columnFilters=[…]&<campo>=a,b` */
 export interface ListQuery {
 	offset: number;
 	limit: number;
 	sort: { field: string; dir: 'asc' | 'desc' } | null;
-	/** Por campo: valores admitidos (filtros fijos, SB-28). */
-	filters: Record<string, string[]>;
+	/** Por campo: valores admitidos (filtros fijos, SB-28). En la URL, `?<campo>=a,b`. */
+	fixedFilters: Record<string, string[]>;
 	search: string;
 	/** Filtros por columna de la persona (SB-33): valores o condición, uno por columna, con Y. */
-	where?: ColumnFilter[];
+	columnFilters?: ColumnFilter[];
 }
 
 export interface Page<R = Row> {
@@ -112,6 +112,12 @@ export interface BatchInput {
 	creates: CreateInput[];
 	updates: UpdateInput[];
 	deletes: DeleteInput[];
+	/**
+	 * Lo que la persona ya confirmó (SB-44). `leavesScope`: guardar aunque
+	 * alguna fila deje de verse con la vista de quien guarda; sin él, el lote
+	 * se deshace y responde `409 leaves_scope` con esas filas.
+	 */
+	confirm?: { leavesScope?: boolean };
 }
 
 /** Un campo que cambiaron el cliente y otro usuario, a valores distintos. */
@@ -150,6 +156,58 @@ export interface BatchResult {
 	deleted: string[];
 	notices: Notice[];
 	conflicts: Conflict[];
+	/**
+	 * Filas guardadas que quien guardó ya no ve con su vista (SB-44): salen de
+	 * su hoja. `key` en las altas. Solo con `confirm.leavesScope`.
+	 */
+	left?: { id: string; key?: string }[];
+}
+
+/** Detalle de `409 leaves_scope` (SB-44): las filas que dejarían de verse. */
+export interface LeavesScopeDetails {
+	left: { id: string; key?: string; op: 'create' | 'update' }[];
+}
+
+/** Tipo de una columna del resultado de una consulta (SB-44). */
+export type QueryColumnType = 'text' | 'number' | 'date' | 'datetime' | 'boolean';
+
+/** Una columna del resultado de una consulta, con su tipo de SpreadBase. */
+export interface QueryColumn {
+	name: string;
+	type: QueryColumnType;
+}
+
+/**
+ * Página de una consulta (SB-44). `sheet`: la hoja de la que son las filas si
+ * el resultado es editable (`sheet.query`); sin él, solo lectura (`sb.query`).
+ */
+export interface QueryPage {
+	rows: Record<string, unknown>[];
+	columns: QueryColumn[];
+	total: number;
+	offset: number;
+	limit: number;
+	sheet?: string;
+	labels?: Record<string, Record<string, string>>;
+	images?: Record<string, Record<string, string>>;
+	icons?: Record<string, Record<string, string>>;
+}
+
+/**
+ * Lo que la hoja en modo resultado pide al anfitrión (SB-44): las tres
+ * lecturas llevan la misma consulta. `sql` es el texto del panel; el anfitrión
+ * lo revisa antes de ejecutarlo.
+ */
+export type QueryRequest =
+	| ({ op: 'page'; sql: string; offset: number; limit: number } & QueryReadState)
+	| ({ op: 'values'; sql: string; field: string } & QueryReadState)
+	| ({ op: 'position'; sql: string; id: string } & QueryReadState);
+
+/** Orden, filtros por columna y búsqueda de una lectura en modo resultado. */
+export interface QueryReadState {
+	sort?: { field: string; dir: 'asc' | 'desc' } | null;
+	columnFilters?: ColumnFilter[];
+	search?: string;
 }
 
 /** Lo que emite el servidor por cada fila aplicada (SB-8). */

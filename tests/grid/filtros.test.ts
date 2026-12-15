@@ -32,7 +32,7 @@ async function total(page: Page): Promise<number> {
 
 /** Cuántas filas da la API con estos filtros de columna. */
 async function apiTotal(where: unknown[]): Promise<number> {
-	return (await api(`/api/cases?limit=1&where=${encodeURIComponent(JSON.stringify(where))}`)).body.total;
+	return (await api(`/api/cases?limit=1&columnFilters=${encodeURIComponent(JSON.stringify(where))}`)).body.total;
 }
 
 /** Abre el menú del encabezado de una columna. */

@@ -1,4 +1,5 @@
 import { SpreadBase, memorySource, types } from '@spreadbase/server';
+import type { Sheet } from '@spreadbase/server';
 import type { CellValue, FileStorage, RemoteChangePolicy, Row } from '@spreadbase/server';
 import { NotFoundError } from '../../common/errors.ts';
 import { HANDLERS, STAGES, generateCases, idFor } from './cases.seed.ts';
@@ -18,14 +19,14 @@ export class CasesService {
 	/** Los datos. En OpenCollect sería la conexión a Postgres; aquí, memoria. */
 	private readonly store = memorySource({ rows: [], createId: idFor });
 
-	readonly portfolio: SpreadBase;
+	readonly portfolio: Sheet;
 
 	constructor(
 		private readonly size: number,
 		policy: RemoteChangePolicy,
 		files: FileStorage
 	) {
-		this.portfolio = new SpreadBase({
+		this.portfolio = new SpreadBase().createSheet({
 			id: 'cases.portfolio',
 			idField: 'id',
 			allowInsert: true,

@@ -9,6 +9,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Db } from 'mongodb';
 import { SpreadBase, memorySource, mongoSource, types } from '@spreadbase/server';
+import type { Sheet } from '@spreadbase/server';
 import type { ColumnFilter, ListQuery } from '@spreadbase/server';
 import { connectMongo } from '../support/mongo.ts';
 
@@ -52,14 +53,14 @@ const query = (where: ColumnFilter[] = [], q: Partial<ListQuery> = {}): ListQuer
 	offset: 0,
 	limit: 100,
 	sort: null,
-	filters: {},
+	fixedFilters: {},
 	search: '',
-	where,
+	columnFilters: where,
 	...q
 });
 
-let mongo: SpreadBase;
-let mem: SpreadBase;
+let mongo: Sheet;
+let mem: Sheet;
 
 beforeAll(async () => {
 	if (!client) return;
@@ -74,10 +75,10 @@ beforeAll(async () => {
 		{ _id: 'e', name: '', amount: '', due: '2026-06-15', at: at('2026-06-15T08:00'), active: false, status: 'closed', owner: 'u2' },
 		{ _id: 'f', name: null, amount: '1500.50', due: '2025-12-31', at: at('2025-12-31T12:00'), active: 'true', status: 'open', owner: 'u1' }
 	] as never[]);
-	mongo = new SpreadBase({ id: 'filtros', columns, source: mongoSource({ db, collection: COLLECTION }) });
+	mongo = new SpreadBase().createSheet({ id: 'filtros', columns, source: mongoSource({ db, collection: COLLECTION }) });
 	// En memoria, las mismas filas tal como las lee Mongo (mismo formato de cada tipo).
 	const rows = (await mongo.list(query([], { limit: 100 }))).rows.map(({ rowVersion: _, ...r }) => r);
-	mem = new SpreadBase({ id: 'filtros-mem', columns, source: memorySource({ rows }) });
+	mem = new SpreadBase().createSheet({ id: 'filtros-mem', columns, source: memorySource({ rows }) });
 });
 
 afterAll(async () => {
@@ -85,7 +86,7 @@ afterAll(async () => {
 	await client?.close();
 });
 
-const ids = async (s: SpreadBase, where: ColumnFilter[], q: Partial<ListQuery> = {}) =>
+const ids = async (s: Sheet, where: ColumnFilter[], q: Partial<ListQuery> = {}) =>
 	(await s.list(query(where, q))).rows.map((r) => String(r.id)).sort();
 
 /** Corre el filtro en las dos fuentes: deben coincidir entre sí y con lo esperado. */

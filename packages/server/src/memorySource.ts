@@ -1,6 +1,12 @@
 import { filterValueOf, fold, matchesFilter } from '@spreadbase/core';
 import type { CellValue, DistinctValue, ListQuery, Page, Row, SheetDefinition } from '@spreadbase/core';
-import type { SheetSource } from './source.ts';
+import type { ReadScope, SheetSource } from './source.ts';
+import { SpreadBaseError } from './errors.ts';
+
+/** La condición de `sheet.query` es SQL (SB-44): solo la entiende una fuente SQL. */
+function noSql(scope?: ReadScope) {
+	if (scope?.where) throw new SpreadBaseError(400, 'query_not_supported', 'sheet.query necesita una fuente SQL (Postgres)');
+}
 
 const collator = new Intl.Collator('es', { sensitivity: 'base', numeric: true });
 
@@ -13,9 +19,9 @@ export interface MemorySourceOptions {
 
 /** En memoria todo es síncrono: quien la usa directamente no tiene que esperar. */
 export interface MemorySource extends SheetSource {
-	list(query: ListQuery): Page;
-	values(field: string, query: ListQuery, limit: number): DistinctValue[];
-	position(id: string, query: ListQuery): { position: number | null; total: number };
+	list(query: ListQuery, scope?: ReadScope): Page;
+	values(field: string, query: ListQuery, limit: number, scope?: ReadScope): DistinctValue[];
+	position(id: string, query: ListQuery, scope?: ReadScope): { position: number | null; total: number };
 	get(id: string): Row | undefined;
 	insert(values: Record<string, CellValue>): Row;
 	update(id: string, values: Record<string, CellValue>): Row;
@@ -74,14 +80,14 @@ export function memorySource(options: MemorySourceOptions): MemorySource {
 
 	function view(query: ListQuery): { rows: Row[]; key: string } {
 		compact();
-		const key = JSON.stringify([query.sort, query.filters, query.search, query.where ?? []]);
+		const key = JSON.stringify([query.sort, query.fixedFilters, query.search, query.columnFilters ?? []]);
 		const cached = views.get(key);
 		if (cached?.version === version) return { rows: cached.rows, key };
 
-		const filters = Object.entries(query.filters).map(([field, values]) => [field, new Set(values)] as const);
+		const filters = Object.entries(query.fixedFilters).map(([field, values]) => [field, new Set(values)] as const);
 		const needle = fold(query.search.trim());
 		const searchable = searchFields();
-		const where = (query.where ?? []).map((f) => [f, definition?.columns[f.field]?.type ?? 'text'] as const);
+		const where = (query.columnFilters ?? []).map((f) => [f, definition?.columns[f.field]?.type ?? 'text'] as const);
 		let result = rows.filter(
 			(r) =>
 				filters.every(([field, values]) => values.has(String(r[field] ?? ''))) &&
@@ -150,7 +156,8 @@ export function memorySource(options: MemorySourceOptions): MemorySource {
 			return rows;
 		},
 
-		list(query: ListQuery): Page {
+		list(query: ListQuery, scope?: ReadScope): Page {
+			noSql(scope);
 			const { rows: result } = view(query);
 			return {
 				rows: result.slice(query.offset, query.offset + query.limit),
@@ -161,7 +168,8 @@ export function memorySource(options: MemorySourceOptions): MemorySource {
 			};
 		},
 
-		values(field, query, limit) {
+		values(field, query, limit, scope) {
+			noSql(scope);
 			const { rows: result } = view({ ...query, sort: null });
 			const type = definition?.columns[field]?.type ?? 'text';
 			const counts = new Map<string, DistinctValue>();
@@ -180,7 +188,8 @@ export function memorySource(options: MemorySourceOptions): MemorySource {
 				.slice(0, limit);
 		},
 
-		position(id, query) {
+		position(id, query, scope) {
+			noSql(scope);
 			const { rows: result, key } = view(query);
 			const cached = views.get(key)!;
 			cached.position ??= new Map(result.map((r, i) => [idOf(r), i]));

@@ -337,6 +337,11 @@ export type SaveResult =
 	 */
 	| { status: 'error'; message: string; problems?: { rowKey: string; field: string | null; message: string }[] }
 	/**
+	 * Guardar haría que la persona dejara de ver `rows` filas (SB-44): no se
+	 * guardó nada. `save({ confirmLeavesScope: true })` guarda de todos modos.
+	 */
+	| { status: 'confirm'; reason: 'leaves_scope'; message: string; rows: number }
+	/**
 	 * Guardado hecho, con el desglose de lo aplicado. Con fuente remota puede
 	 * ser parcial (G-11): `conflicts` filas quedaron pendientes de resolver y
 	 * `notices` se aplicaron conservando cambios de otros usuarios.
@@ -374,6 +379,8 @@ export interface BatchRequest {
 		base: Record<string, unknown>;
 	}[];
 	deletes: { id: unknown; rowVersion: unknown }[];
+	/** Lo que la persona ya confirmó (SB-44): guardar aunque deje de ver alguna fila. */
+	confirm?: { leavesScope?: boolean };
 }
 
 export interface BatchConflict {
@@ -394,6 +401,8 @@ export interface BatchResponse {
 	/** Filas aplicadas que traían cambios ajenos en otros campos, conservados (G-15). */
 	notices: { id: unknown; fields: string[] }[];
 	conflicts: BatchConflict[];
+	/** Filas guardadas que quien guardó ya no ve (SB-44): salen de la hoja. `key` en las altas. */
+	left?: { id: unknown; key?: string }[];
 }
 
 /** Tramo pedido a una fuente remota. `offset` es la posición global de la primera fila. */
@@ -403,11 +412,13 @@ export interface PageRequest {
 	/** Orden de la persona (SB-33). Sin él, el de la hoja en el servidor. */
 	sort?: SortSpec | null;
 	/** Filtros por columna de la persona (SB-33). */
-	where?: ColumnFilter[];
+	columnFilters?: ColumnFilter[];
+	/** Búsqueda de la barra (SB-44). */
+	search?: string;
 }
 
 /** La consulta vigente de la hoja, sin paginación: orden y filtros. */
-export type QueryState = Pick<PageRequest, 'sort' | 'where'>;
+export type QueryState = Pick<PageRequest, 'sort' | 'columnFilters' | 'search'>;
 
 export interface PageResult {
 	rows: Record<string, unknown>[];
@@ -450,7 +461,7 @@ export interface RemoteDataSource {
 	 */
 	locate?: (id: unknown, signal: AbortSignal, query?: QueryState) => Promise<number | null>;
 	/**
-	 * La fuente respeta `sort` y `where` de `PageRequest` (SB-33): el grid
+	 * La fuente respeta `sort`, `columnFilters` y `search` de `PageRequest` (SB-33): el grid
 	 * ofrece ordenar y filtrar desde el encabezado. `Sheet` la marca.
 	 */
 	queryable?: boolean;
@@ -589,6 +600,14 @@ export interface GridToolbarConfig {
 	 * Requiere `status`. Default: `true`.
 	 */
 	changes?: boolean;
+	/** La caja de búsqueda (SB-44), en las hojas que ordenan y filtran en el servidor. Default: `true`. */
+	search?: boolean;
+	/**
+	 * El botón «Consulta» de los paneles (SB-44). Lo pone `<SpreadBase>` cuando
+	 * la hoja acepta consultas; `active`: hay una condición aplicada (se marca
+	 * aunque el panel esté cerrado).
+	 */
+	query?: { active: boolean };
 }
 
 /**

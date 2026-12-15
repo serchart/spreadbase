@@ -1,35 +1,62 @@
 import type { BatchResult, CellValue, DistinctValue, ListQuery, Page, Row, SheetDefinition } from '@spreadbase/core';
+import type { Sql } from './sql.ts';
 
 type MaybePromise<T> = T | Promise<T>;
 
 /**
+ * Who reads and how much of the sheet (SB-44). `ctx` is the request context
+ * (the user…): a source with a per-person view (`view: (ctx) => sql`…``)
+ * reads only what that view allows. `where` is the extra condition of
+ * `sheet.query`, outside the view: it only narrows. Sources without SQL
+ * (memory, Mongo) do not take a `where`.
+ */
+export interface ReadScope {
+	ctx?: Record<string, unknown>;
+	where?: Sql;
+}
+
+/**
+ * A row that was written but is no longer visible through the view of who
+ * wrote it (SB-44): an insert outside the scope, an update that takes it out.
+ */
+export interface LeftRow {
+	left: true;
+	id: string;
+}
+
+export const isLeft = (value: unknown): value is LeftRow =>
+	typeof value === 'object' && value !== null && (value as LeftRow).left === true && 'id' in value;
+
+/**
  * De dónde lee y dónde escribe una hoja (SB-2). SpreadBase no es dueño de la
- * conexión: habla con esta interfaz. Hay una en memoria (`memorySource`) y una
- * para Postgres (`postgresSource`).
+ * conexión: habla con esta interfaz. Hay una en memoria (`memorySource`), una
+ * para Postgres (`postgresSource`) y una para Mongo (`mongoSource`).
  *
  * Cada fila lleva `rowVersion`, un testigo opaco que cambia cuando cambia la
  * fila (SB-4). La tabla del usuario no necesita nada especial: la fuente decide
  * cómo calcularlo (contador, huella del contenido, columna existente).
  */
 export interface SheetSource {
-	/** La llama `SpreadBase` una vez, al construirse: la fuente conoce las columnas. */
+	/** La llama la hoja una vez, al construirse: la fuente conoce las columnas. */
 	attach?(definition: SheetDefinition): void;
 
 	/** Orden y filtros del servidor. El orden **siempre** termina en el id. */
-	list(query: ListQuery): MaybePromise<Page>;
+	list(query: ListQuery, scope?: ReadScope): MaybePromise<Page>;
 	/** Posición 0-based de la fila en la misma consulta; `null` si la excluye. */
-	position(id: string, query: ListQuery): MaybePromise<{ position: number | null; total: number }>;
-	get(id: string): MaybePromise<Row | undefined>;
+	position(id: string, query: ListQuery, scope?: ReadScope): MaybePromise<{ position: number | null; total: number }>;
+	/** Una fila, si la vista de quien pregunta la incluye (el `where` no aplica aquí). */
+	get(id: string, scope?: ReadScope): MaybePromise<Row | undefined>;
 	/**
 	 * Valores distintos de una columna con su cuenta, dentro de la consulta
 	 * (SB-33), ordenados, hasta `limit`. Para la lista con casillas del filtro.
 	 * Opcional: sin ella, el filtro solo ofrece condiciones.
 	 */
-	values?(field: string, query: ListQuery, limit: number): MaybePromise<DistinctValue[]>;
+	values?(field: string, query: ListQuery, limit: number, scope?: ReadScope): MaybePromise<DistinctValue[]>;
 
-	insert(values: Record<string, CellValue>): MaybePromise<Row>;
-	/** Escribe campos. Devuelve la fila resultante con su nuevo `rowVersion`. */
-	update(id: string, values: Record<string, CellValue>): MaybePromise<Row>;
+	/** Crea. Devuelve la fila con su `rowVersion`, o `LeftRow` si la vista de quien guarda ya no la ve. */
+	insert(values: Record<string, CellValue>, scope?: ReadScope): MaybePromise<Row | LeftRow>;
+	/** Escribe campos. Devuelve la fila resultante con su nuevo `rowVersion`, o `LeftRow` (ver `insert`). */
+	update(id: string, values: Record<string, CellValue>, scope?: ReadScope): MaybePromise<Row | LeftRow>;
 	remove(id: string): MaybePromise<void>;
 
 	/**

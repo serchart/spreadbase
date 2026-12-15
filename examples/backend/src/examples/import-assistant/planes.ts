@@ -45,7 +45,7 @@ const archivos = uploadsFor('planes');
 export const planesSource = memorySource({ rows: [], createId: (n) => `pl_${String(n).padStart(5, '0')}` });
 planesSource.reset(PLANES_INICIALES.map((r, i) => ({ id: `pl_${String(i + 1).padStart(5, '0')}`, ...r })));
 
-export const planesSheet = new SpreadBase({
+export const planesSheet = new SpreadBase().createSheet({
 	id: 'planes',
 	allowInsert: true,
 	allowDelete: true,

@@ -30,7 +30,7 @@ beforeEach(async () => {
 function montar() {
 	const source = mongoSource({ client: client!, db, collection: DOCS, filter: { accountId, dataTableId } });
 	// La hoja de la tabla: une la fuente a sus columnas (y sirve de «filas actuales» al agente).
-	const sheet = new SpreadBase({ id: 'planes', columns: { id: { type: types.TEXT, label: 'ID', readOnly: true }, ...COLUMNAS }, source });
+	const sheet = new SpreadBase().createSheet({ id: 'planes', columns: { id: { type: types.TEXT, label: 'ID', readOnly: true }, ...COLUMNAS }, source });
 	const p = planes(source);
 	const runner = inProcessRunner();
 	const agent = importAgent({

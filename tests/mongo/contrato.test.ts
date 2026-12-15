@@ -25,7 +25,7 @@ if (!client) {
 	const accountId = new ObjectId();
 	const dataTableId = new ObjectId();
 
-	const sheet = new SpreadBase({
+	const sheet = new SpreadBase().createSheet({
 		id: 'clientes',
 		allowInsert: true,
 		allowDelete: true,

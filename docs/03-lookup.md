@@ -91,9 +91,10 @@ the app's code is organized: §3 is the recommended way.
 The most direct one. Good for a standalone sheet or a quickstart:
 
 ```js
-import { SpreadBase, postgresSource, types } from '@spreadbase/server';
+import { SpreadBase, types } from '@spreadbase/server';
 
-const sheet = new SpreadBase({
+const sb = new SpreadBase({ pool });
+const sheet = sb.createSheet({
   id: 'products',
   columns: {
     name: { type: types.TEXT, label: 'Name', required: true },
@@ -115,7 +116,7 @@ const sheet = new SpreadBase({
       }
     }
   },
-  source: postgresSource({ pool, table: 'products' })
+  table: 'products'
 });
 ```
 
@@ -146,7 +147,7 @@ core/api/
 │   └── users.service.js       ← SQL + `this.lookup`: how a user is picked
 └── products/
     ├── products.sheet.js      ← productsSheet({ users }): the columns; `lookup: users.lookup`
-    └── products.service.js    ← new SpreadBase({ ...productsSheet({ users }), source, handlers })
+    └── products.service.js    ← orchestrator.sb.createSheet({ ...productsSheet({ users }), table, view, handlers })
 ```
 
 **The resource: `users.service.js`**
@@ -204,9 +205,10 @@ export const productsSheet = ({ users }) => ({
 
 ```js
 constructor(orchestrator) {
-  this.sheet = new SpreadBase({
+  this.sheet = orchestrator.sb.createSheet({
     ...productsSheet({ users: orchestrator.usersService }),
-    source: postgresSource({ pool: orchestrator.pool, view: 'v_products', table: 'products' }),
+    table: 'products',
+    view: (ctx) => sql`select * from v_products p where …`, // or a view's name
     handlers: { … }
   });
 }

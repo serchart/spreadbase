@@ -1,4 +1,4 @@
-import { SpreadBase, postgresSource } from '@spreadbase/server';
+import { sql } from '@spreadbase/server';
 import { ValidationError } from '../../../common/errors.js';
 import { productsSheet } from './products.sheet.js';
 
@@ -17,28 +17,59 @@ class ProductsService {
 		this.pool = orchestrator.pool;
 
 		/**
-		 * La hoja. Tres piezas:
-		 * - FUENTE: lee de la vista, bloquea sobre la tabla, calcula la huella de
-		 *   cada fila y guarda la idempotencia. Trae su transacción: nadie la
-		 *   configura aquí.
+		 * La hoja, de la base de SpreadBase (`sb.createSheet`, SB-44). Tres piezas:
+		 * - LECTURA: `view(ctx)`, el `select` de cada persona. «demo» ve todo;
+		 *   cualquier otro usuario (cabecera `x-user`), solo sus productos. La
+		 *   librería lee de él con `WITH t AS (…)` y le pone encima filtros,
+		 *   búsqueda, orden y página. Sin usuario, lanza: nunca la tabla entera.
 		 * - HANDLERS: la escritura de dominio. Se ejecutan DENTRO de la
-		 *   transacción de la fuente, con su conexión (`ctx.tx.db`).
-		 * - MOTOR: SpreadBase, con las reglas del lote.
+		 *   transacción, con su conexión (`ctx.tx.db`). El candado va sobre
+		 *   `table`.
+		 * - MOTOR: la hoja, con las reglas del lote.
 		 */
-		this.sheet = new SpreadBase({
+		this.sheet = orchestrator.sb.createSheet({
 			// La columna «Responsable» usa el lookup que define el módulo de usuarios.
 			...productsSheet({ users: orchestrator.usersService }),
-			source: postgresSource({
-				pool: this.pool,
-				view: 'v_products', // de aquí lee la hoja
-				table: 'products' // aquí bloquea (FOR UPDATE)
-			}),
+			table: 'products', // aquí bloquea (FOR UPDATE) y escribe la fuente
+			view: (ctx) => {
+				const user = ctx.user;
+				if (!user?.id) throw new Error('products: la vista necesita el usuario');
+				return user.id === 'demo' ? sql`select * from v_products` : sql`select * from v_products p where p.owner_id = ${user.id}`;
+			},
 			handlers: {
 				insertMany: (items, ctx) => this.insertMany(items, ctx),
 				updateMany: (items, ctx) => this.updateMany(items, ctx),
 				deleteMany: (items, ctx) => this.deleteMany(items, ctx)
 			}
 		});
+	}
+
+	// ========================================
+	// CONSULTAS (SB-44): el panel de consulta y los resultados
+	// ========================================
+
+	/**
+	 * Las tres lecturas de una consulta (`POST /api/postgres/products/sheet/query`).
+	 * Aquí una app de verdad revisa el SQL antes de ejecutarlo (en Aggy, QRY1:
+	 * `analyzeSql` decide si es editable y `getScopedSql` lo acota). En este
+	 * ejemplo local: un texto que empieza con `select` o `with` es un
+	 * resultado de solo lectura (`sb.query`); cualquier otro es una condición
+	 * sobre la hoja (`sheet.query`), que sigue editable.
+	 *
+	 * @param {import('@spreadbase/server').QueryRequest} request
+	 * @param {Record<string, unknown>} ctx
+	 */
+	async runQuery(request, ctx) {
+		const state = { sort: request.sort, columnFilters: request.columnFilters, search: request.search };
+		const statement = sql.unsafe(request.sql); // ← revisado por la app (en Aggy, QRY1)
+		if (!/^\s*(select|with)\b/i.test(request.sql)) {
+			if (request.op === 'page') return this.sheet.query(statement, { ...state, offset: request.offset, limit: request.limit }, ctx);
+			if (request.op === 'values') return this.sheet.queryValues(statement, request.field, state, ctx);
+			return this.sheet.queryPosition(statement, request.id, state, ctx);
+		}
+		if (request.op === 'page') return this.services.sb.query(statement, { ...state, offset: request.offset, limit: request.limit });
+		if (request.op === 'values') return this.services.sb.queryValues(statement, request.field, state);
+		throw new ValidationError('Un resultado de solo lectura no tiene «Ir a la fila»');
 	}
 
 	// ========================================
@@ -108,7 +139,7 @@ class ProductsService {
 				 WHERE id = $1 RETURNING ${RETURNING}`,
 				[id, ...fields.map((f) => values[f]), user?.id ?? null]
 			);
-			// Sin rowVersion: SpreadBase relee la fila y la fuente calcula su huella nueva.
+			// Sin rowVersion: Sheet relee la fila y la fuente calcula su huella nueva.
 			updated.push(rows[0]);
 		}
 		return updated;

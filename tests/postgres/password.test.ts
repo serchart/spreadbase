@@ -44,7 +44,7 @@ const hash = (plain: string, ctx: Record<string, unknown>) => {
 let seq = 10;
 function sheet(opts: { handlers?: SheetHandlers; policy?: 'merge' | 'strict' } = {}) {
 	hashed = [];
-	return new SpreadBase({
+	return new SpreadBase().createSheet({
 		id: 'users',
 		allowInsert: true,
 		policy: opts.policy,
@@ -59,7 +59,7 @@ function sheet(opts: { handlers?: SheetHandlers; policy?: 'merge' | 'strict' } =
 	});
 }
 
-const query = (q: Record<string, unknown> = {}) => ({ offset: 0, limit: 100, sort: null, filters: {}, search: '', ...q });
+const query = (q: Record<string, unknown> = {}) => ({ offset: 0, limit: 100, sort: null, fixedFilters: {}, search: '', ...q });
 const stored = async (id: string) =>
 	(await pool.query(`SELECT password_hash, active FROM sb_test_pw_users WHERE id = $1`, [id])).rows[0] as { password_hash: string; active: boolean };
 const change = (row: Row, field: string, to: unknown, base: Record<string, unknown> = {}) => ({
@@ -90,14 +90,14 @@ describe('contraseña · lo guardado nunca sale', () => {
 
 	it('filtrar por la columna se ignora y ordenar por ella es un error', async () => {
 		const s = sheet();
-		expect((await s.list(query({ filters: { password_hash: ['hash:otro'] } }))).total).toBe(3);
+		expect((await s.list(query({ fixedFilters: { password_hash: ['hash:otro'] } }))).total).toBe(3);
 		await expect(s.list(query({ sort: { field: 'password_hash', dir: 'asc' } }))).rejects.toMatchObject({ status: 400 });
 	});
 
 	it('sin `hash`, la hoja no arranca', () => {
 		expect(
 			() =>
-				new SpreadBase({
+				new SpreadBase().createSheet({
 					id: 'x',
 					columns: { id: { type: types.TEXT, label: 'ID' }, pw: { type: types.PASSWORD, label: 'Clave' } },
 					source: postgresSource({ pool, table: 'sb_test_pw_users' })
@@ -199,7 +199,7 @@ describe('booleano', () => {
 	});
 
 	it('filtrar por booleano: `?active=false`', async () => {
-		const page = await sheet().list(query({ filters: { active: ['false'] } }));
+		const page = await sheet().list(query({ fixedFilters: { active: ['false'] } }));
 		expect(page.rows.map((r) => r.id)).toEqual(['u2']);
 	});
 });

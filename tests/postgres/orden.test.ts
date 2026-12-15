@@ -5,6 +5,7 @@
  */
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { SpreadBase, postgresSource, types } from '@spreadbase/server';
+import type { Sheet } from '@spreadbase/server';
 import { createPool } from '../support/postgres.ts';
 
 const pool = createPool();
@@ -22,11 +23,11 @@ beforeEach(async () => {
 });
 
 const columns = { id: { type: types.TEXT, label: 'ID' }, name: { type: types.TEXT, label: 'Nombre' } };
-const query = (q: Record<string, unknown> = {}) => ({ offset: 0, limit: 100, sort: null, filters: {}, search: '', ...q });
-const names = async (s: SpreadBase, q = query()) => (await s.list(q)).rows.map((r) => r.name);
+const query = (q: Record<string, unknown> = {}) => ({ offset: 0, limit: 100, sort: null, fixedFilters: {}, search: '', ...q });
+const names = async (s: Sheet, q = query()) => (await s.list(q)).rows.map((r) => r.name);
 
 function sheet(opts: { defaultSort?: { field: string; dir: 'asc' | 'desc' }; collation?: string } = {}) {
-	return new SpreadBase({
+	return new SpreadBase().createSheet({
 		id: 'orden',
 		columns,
 		defaultSort: opts.defaultSort,
@@ -64,7 +65,7 @@ describe('orden', () => {
 			CREATE TABLE sb_test_orden_dt (id text PRIMARY KEY, at timestamptz NOT NULL);
 			INSERT INTO sb_test_orden_dt VALUES ('b', '2026-09-30 11:44:05'), ('a', '2026-09-30 11:44:50'), ('c', '2026-09-30 11:44:20');
 		`);
-		const s = new SpreadBase({
+		const s = new SpreadBase().createSheet({
 			id: 'orden-dt',
 			columns: { id: { type: types.TEXT, label: 'ID' }, at: { type: types.DATETIME, label: 'Cuándo' } },
 			defaultSort: { field: 'at', dir: 'desc' },

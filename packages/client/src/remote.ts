@@ -28,27 +28,28 @@ export interface RemoteOptions {
 	 * con la misma hoja del servidor. Es una vista, no un permiso: la
 	 * autorización sigue siendo del servidor.
 	 */
-	filters?: Record<string, string | number | boolean | (string | number)[]>;
+	fixedFilters?: Record<string, string | number | boolean | (string | number)[]>;
 }
 
 /** `{ customer_id: 'x', status: ['a', 'b'] }` → pares `campo=a,b`, en orden estable. */
-export function filterParams(filters: RemoteOptions['filters']): [string, string][] {
+export function filterParams(filters: RemoteOptions['fixedFilters']): [string, string][] {
 	return Object.entries(filters ?? {})
 		.filter(([, v]) => v !== undefined && v !== null && !(Array.isArray(v) && v.length === 0))
 		.sort(([a], [b]) => a.localeCompare(b))
 		.map(([field, v]) => [field, Array.isArray(v) ? v.join(',') : String(v)]);
 }
 
-/** Orden y filtros de la persona (SB-33) → `sort=campo:dir` y `where=[…]`. */
+/** Orden, filtros de la persona (SB-33) y búsqueda (SB-44) → `sort=campo:dir`, `columnFilters=[…]` y `search=`. */
 export function queryParams(state: QueryState = {}): Record<string, string> {
 	const params: Record<string, string> = {};
 	if (state.sort) params.sort = `${state.sort.field}:${state.sort.dir}`;
-	if (state.where?.length) params.where = JSON.stringify(state.where);
+	if (state.columnFilters?.length) params.columnFilters = JSON.stringify(state.columnFilters);
+	if (state.search?.trim()) params.search = state.search.trim();
 	return params;
 }
 
 export function remoteClient(base: string, options: RemoteOptions = {}) {
-	const fixed = filterParams(options.filters);
+	const fixed = filterParams(options.fixedFilters);
 	const query = (params: Record<string, string>) => new URLSearchParams([...Object.entries(params), ...fixed]).toString();
 	const doFetch = options.fetch ?? ((input: RequestInfo | URL, init?: RequestInit) => fetch(input, init));
 
@@ -75,8 +76,8 @@ export function remoteClient(base: string, options: RemoteOptions = {}) {
 	return {
 		schema: () => request<SheetSchema>('/schema'),
 
-		loadPage: ({ offset, limit, sort, where }: PageRequest, signal: AbortSignal) =>
-			request<PageResult>(`?${query({ offset: String(offset), limit: String(limit), ...queryParams({ sort, where }) })}`, { signal }),
+		loadPage: ({ offset, limit, sort, columnFilters, search }: PageRequest, signal: AbortSignal) =>
+			request<PageResult>(`?${query({ offset: String(offset), limit: String(limit), ...queryParams({ sort, columnFilters, search }) })}`, { signal }),
 
 		/** Posición global actual de una fila en la consulta; `null` si la consulta la excluye. */
 		locate: async (id: unknown, signal: AbortSignal, state?: QueryState) => {
@@ -86,7 +87,7 @@ export function remoteClient(base: string, options: RemoteOptions = {}) {
 
 		/** Valores distintos de una columna con su cuenta, en la consulta dada (SB-33). */
 		values: (field: string, state: QueryState, signal?: AbortSignal) => {
-			const qs = query(queryParams({ where: state.where }));
+			const qs = query(queryParams({ columnFilters: state.columnFilters, search: state.search }));
 			return request<ValuesResult>(`/values/${encodeURIComponent(field)}${qs ? `?${qs}` : ''}`, { signal });
 		},
 

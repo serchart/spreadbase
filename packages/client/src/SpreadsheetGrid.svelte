@@ -12,7 +12,7 @@ Uso:
   <SpreadsheetGrid {config} title="Cargos" />
 -->
 <script lang="ts">
-	import { onDestroy, onMount, tick } from 'svelte';
+	import { onDestroy, onMount, tick, type Snippet } from 'svelte';
 	import jspreadsheet from 'jspreadsheet-ce';
 	import 'jspreadsheet-ce/dist/jspreadsheet.css';
 	import 'jsuites/dist/jsuites.css';
@@ -100,6 +100,8 @@ Uso:
 		 * trabajo («Resolviendo nombres…», «Cargando siguientes…») se siguen viendo.
 		 */
 		legend?: boolean;
+		/** El contenido del panel lateral «Consulta» (SB-44). Con él, la barra trae su botón. */
+		queryPanel?: Snippet;
 	}
 
 	let {
@@ -110,7 +112,8 @@ Uso:
 		controller: externalController,
 		toolbar = true,
 		theme,
-		legend = true
+		legend = true,
+		queryPanel
 	}: Props = $props();
 
 	/** `{ headerBg: 'red' }` → `--dg-header-bg: red;` para el `style` del contenedor. */
@@ -182,7 +185,7 @@ Uso:
 	 * Se calcula en `$effect.pre`, antes de que el DOM cambie, para que las
 	 * transiciones de entrada y salida la lean ya actualizada.
 	 */
-	const PANEL_ORDER = ['filters', 'groups', 'changes'] as const;
+	const PANEL_ORDER = ['query', 'filters', 'groups', 'changes'] as const;
 	let swapFrom = $state<'left' | 'right'>('right');
 	let previousPanel: typeof controller.sidePanel = null;
 
@@ -394,7 +397,8 @@ Uso:
 	// El estado de cada encabezado sigue a la consulta.
 	$effect(() => {
 		void controller.sort;
-		void controller.where;
+		void controller.columnFilters;
+		void controller.search;
 		decorateHeaders();
 	});
 
@@ -797,8 +801,8 @@ Uso:
 		await deleteRows(rangeToIndexes(selection));
 	}
 
-	async function handleSave() {
-		const result = await controller.save();
+	async function handleSave(options: { confirmLeavesScope?: boolean } = {}) {
+		const result = await controller.save(options);
 		saveResult = result;
 		// Solo se repinta la hoja si el guardado alteró los datos.
 		if (result.status === 'ok') await syncToSheet();
@@ -1543,7 +1547,9 @@ Uso:
 						in:swap={{ from: swapFrom }}
 						out:swap={{ from: swapFrom, leaving: true }}
 					>
-						{#if controller.sidePanel === 'changes'}
+						{#if controller.sidePanel === 'query' && queryPanel}
+							{@render queryPanel()}
+						{:else if controller.sidePanel === 'changes'}
 							<ChangesPanel
 								{controller}
 								onjump={jumpToKey}
@@ -1677,6 +1683,32 @@ Uso:
 		{#snippet footer()}
 			<button type="button" class="btn btn-sm btn-ghost" onclick={() => (saveResult = null)}>Cerrar</button>
 			<button type="button" class="btn btn-sm btn-primary" onclick={reviewIssues}>Ir al primer error</button>
+		{/snippet}
+	</Modal>
+{/if}
+
+{#if saveResult?.status === 'confirm'}
+	<!-- SB-44: guardar sacaría filas de la vista de quien guarda. No se guardó nada todavía. -->
+	<Modal
+		open
+		tone="warning"
+		title={saveResult.rows === 1 ? 'Dejarás de ver 1 fila' : `Dejarás de ver ${saveResult.rows} filas`}
+		subtitle="Con lo que cambiaste, quedan fuera de lo que puedes ver. Si guardas, salen de tu hoja."
+		onclose={() => (saveResult = null)}
+	>
+		<p>No se guardó nada todavía. Tus cambios siguen en pantalla.</p>
+		{#snippet footer()}
+			<button type="button" class="btn btn-sm btn-ghost" onclick={() => (saveResult = null)}>Revisar</button>
+			<button
+				type="button"
+				class="btn btn-sm btn-warning"
+				onclick={() => {
+					saveResult = null;
+					handleSave({ confirmLeavesScope: true });
+				}}
+			>
+				Guardar de todos modos
+			</button>
 		{/snippet}
 	</Modal>
 {/if}

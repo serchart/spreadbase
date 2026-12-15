@@ -15,7 +15,7 @@ import type {
 	ImportRunFile
 } from '@spreadbase/core';
 import type { ImportFormat } from '../imports.ts';
-import type { SpreadBase } from '../SpreadBase.ts';
+import type { Sheet } from '../SpreadBase.ts';
 import type { ImportLLM, JsonSchema } from '../extraction/llm.ts';
 import type { ImportFileStorage } from './files.ts';
 import type { ImportBrain } from './brain/types.ts';
@@ -80,7 +80,7 @@ export type ImportAgentDestination =
 			 * Lo que ya hay en la tabla destino, para que el agente complemente y
 			 * compare (`leerFilasActuales`): la hoja de esa tabla o una función.
 			 */
-			actuales?: SpreadBase | ((q: { buscar: string; limite: number }, ctx: Record<string, unknown>) => MaybePromise<Record<string, unknown>[]>);
+			actuales?: Sheet | ((q: { buscar: string; limite: number }, ctx: Record<string, unknown>) => MaybePromise<Record<string, unknown>[]>);
 			/**
 			 * Los campos que identifican una fila en el staging (§8.3.1): se compara
 			 * por ellos contra la tabla actual. Default: la `key` del formato o sus

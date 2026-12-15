@@ -89,7 +89,7 @@ describe('subir archivos', () => {
 	});
 
 	it('UP-8 · sin la ruta de subida montada, el esquema no anuncia upload (el cliente no muestra «Subir»)', () => {
-		const sheet = new SpreadBase({
+		const sheet = new SpreadBase().createSheet({
 			id: 'fotos',
 			columns: {
 				id: { type: types.TEXT, label: 'ID' },

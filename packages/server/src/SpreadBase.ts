@@ -7,12 +7,15 @@ import type {
 	CellValue,
 	ChangeEvent,
 	FieldConflict,
+	LeavesScopeDetails,
 	ListQuery,
 	LookupQuery,
 	LookupResult,
 	LookupSpec,
 	Page,
 	Position,
+	QueryColumn,
+	QueryPage,
 	ResolveResult,
 	Row,
 	ValuesResult,
@@ -20,7 +23,12 @@ import type {
 	SheetSchema
 } from '@spreadbase/core';
 import { NotFoundError, SpreadBaseError, ValidationError } from './errors.ts';
-import type { IdempotencyStore, SheetSource, SheetTx } from './source.ts';
+import type { IdempotencyStore, LeftRow, ReadScope, SheetSource, SheetTx } from './source.ts';
+import { isLeft } from './source.ts';
+import { memorySource } from './memorySource.ts';
+import { mongoSource, type MongoSourceOptions } from './mongoSource.ts';
+import { postgresQuery, postgresSource, type FreeQueryOptions, type PostgresBaseOptions, type ViewFn } from './postgresSource.ts';
+import { isSql, type Sql } from './sql.ts';
 
 type MaybePromise<T> = T | Promise<T>;
 
@@ -50,9 +58,56 @@ export interface SheetHandlers {
 	deleteMany?: (items: { id: string; row: Row }[], ctx: BatchContext) => MaybePromise<void>;
 }
 
-export interface SpreadBaseOptions extends SheetDefinition {
-	source: SheetSource;
+/**
+ * A sheet of a `SpreadBase` (SB-44): its definition, its domain writes and
+ * where it reads and writes. With a Postgres base: `table` and `view`; with
+ * a Mongo base: `collection` and `filter`; in memory: `rows`. `source`
+ * replaces all of that with a source written by hand.
+ */
+export interface SheetConfig extends SheetDefinition {
 	handlers?: SheetHandlers;
+	/** A source written by hand (`SheetSource`): the base does not build one. */
+	source?: SheetSource;
+	/** Postgres: the base table, where it locks and writes. */
+	table?: string;
+	/** Postgres: where it reads. A name, or the `select` of each person: `(ctx) => sql`…`` (SB-44). */
+	view?: string | ViewFn;
+	/** Postgres: a version column the table already has (SB-4). */
+	versionColumn?: string;
+	/** Postgres, per sheet: overrides the base's. */
+	collation?: string;
+	count?: 'exact' | 'auto' | 'estimate';
+	exactCountUpTo?: number;
+	deferredJoinFrom?: number;
+	/** Mongo: the collection and the fixed filter of the sheet. */
+	collection?: string;
+	filter?: Record<string, unknown>;
+	/** Mongo: the version counter field. */
+	versionField?: string;
+	/** Mongo: the document field that identifies the row. Default: `_id`. */
+	documentIdField?: string;
+	/** Memory: the initial rows. */
+	rows?: Record<string, unknown>[];
+	/** Id of a new row when there is no handler. In memory it receives a counter. */
+	createId?: (n: number) => string;
+}
+
+/**
+ * The database (SB-44). `new SpreadBase({ pool })` for Postgres,
+ * `new SpreadBase({ mongo: { client, db } })` for Mongo, `new SpreadBase()`
+ * in memory. Sheets come out of it with `createSheet`; free read-only SQL
+ * with `query`.
+ */
+export interface SpreadBaseOptions extends Partial<PostgresBaseOptions> {
+	/** `sb.query`: máximo de filas por página. Default: 5 000. */
+	queryMaxLimit?: number;
+	mongo?: Omit<MongoSourceOptions, 'collection' | 'filter' | 'versionField' | 'createId' | 'idField'>;
+}
+
+/** Options of `sheet.query` (SB-44): the reads of the sheet plus which columns are seen. */
+export interface SheetQueryOptions extends Partial<ListQuery> {
+	/** Columns to show (no expressions). The SQL does not change; the id always goes. */
+	columns?: string[];
 }
 
 export interface BatchOptions {
@@ -89,12 +144,87 @@ function memoryIdempotency(): IdempotencyStore {
 	};
 }
 
+const PG_SHEET_KEYS = ['collation', 'count', 'exactCountUpTo', 'deferredJoinFrom'] as const;
+
+export class SpreadBase {
+	private readonly options: SpreadBaseOptions;
+	private readonly free: ReturnType<typeof postgresQuery> | null;
+
+	constructor(options: SpreadBaseOptions = {}) {
+		if (options.pool && options.mongo) throw new Error('SpreadBase: pool (Postgres) or mongo, not both');
+		this.options = options;
+		this.free = options.pool
+			? postgresQuery({ pool: options.pool, collation: options.collation, count: options.count, queryTimeout: options.queryTimeout, queryMaxLimit: options.queryMaxLimit })
+			: null;
+	}
+
+	/** A sheet of this base. */
+	createSheet(config: SheetConfig): Sheet {
+		const { handlers, source, table, view, versionColumn, collation, count, exactCountUpTo, deferredJoinFrom, collection, filter, versionField, documentIdField, rows, createId, ...definition } =
+			config;
+		return new Sheet({ ...definition, handlers, source: source ?? this.sourceFor(config) });
+	}
+
+	private sourceFor(config: SheetConfig): SheetSource {
+		const { pool, mongo, queryMaxLimit: _m, ...base } = this.options;
+		if (pool) {
+			if (!config.table) throw new Error(`La hoja ${config.id} necesita table (Postgres)`);
+			const own = Object.fromEntries(PG_SHEET_KEYS.filter((k) => config[k] !== undefined).map((k) => [k, config[k]]));
+			return postgresSource({
+				...base,
+				...own,
+				pool,
+				table: config.table,
+				view: config.view,
+				versionColumn: config.versionColumn,
+				createId: config.createId ? () => config.createId!(0) : undefined
+			});
+		}
+		if (mongo) {
+			if (!config.collection) throw new Error(`La hoja ${config.id} necesita collection (Mongo)`);
+			return mongoSource({
+				...mongo,
+				collection: config.collection,
+				filter: config.filter,
+				versionField: config.versionField,
+				idField: config.documentIdField,
+				createId: config.createId ? () => config.createId!(0) : undefined,
+				...(config.count ? { count: config.count } : {}),
+				...(config.exactCountUpTo ? { exactCountUpTo: config.exactCountUpTo } : {})
+			});
+		}
+		if (config.table || config.view || config.collection) throw new Error(`La hoja ${config.id}: table/view/collection necesitan new SpreadBase({ pool }) o ({ mongo })`);
+		return memorySource({ rows: config.rows ?? [], createId: config.createId });
+	}
+
+	private freeQuery(): ReturnType<typeof postgresQuery> {
+		if (!this.free) throw new SpreadBaseError(400, 'query_not_supported', 'sb.query necesita una base Postgres: new SpreadBase({ pool })');
+		return this.free;
+	}
+
+	/**
+	 * Free SQL, read-only (SB-44): joins, `group by`, windows… with page,
+	 * stable order, column filters, search and count. The library knows
+	 * nothing about access: the SQL arrives already scoped by the host.
+	 */
+	async query(statement: Sql, options: FreeQueryOptions = {}): Promise<QueryPage> {
+		return this.freeQuery().page(statement, options);
+	}
+
+	/** The checkbox list of a column of a free query, with the other filters (SB-33, SB-44). */
+	async queryValues(statement: Sql, field: string, options: FreeQueryOptions = {}): Promise<ValuesResult> {
+		const rows = await this.freeQuery().values(statement, field, options, MAX_DISTINCT_VALUES + 1);
+		return { values: rows.slice(0, MAX_DISTINCT_VALUES).map((v) => ({ value: v.value, count: Number(v.count) })), truncated: rows.length > MAX_DISTINCT_VALUES };
+	}
+}
+
 /**
  * Una hoja del lado del servidor: el motor de lectura por tramos y del lote
  * de guardado con concurrencia por campo. Vive en la capa de servicio; el
- * controlador y las rutas los pone la app (o `sheetRouter`).
+ * controlador y las rutas los pone la app (o `sheetRouter`). Se crea con
+ * `sb.createSheet(config)` (SB-44).
  */
-export class SpreadBase {
+export class Sheet {
 	readonly definition: SheetDefinition;
 	readonly idField: string;
 	private readonly source: SheetSource;
@@ -105,7 +235,7 @@ export class SpreadBase {
 	private queue: Promise<unknown> = Promise.resolve();
 	private readonly passwordFields: string[];
 
-	constructor({ source, handlers, ...definition }: SpreadBaseOptions) {
+	constructor({ source, handlers, ...definition }: SheetDefinition & { source: SheetSource; handlers?: SheetHandlers }) {
 		if (Object.keys(definition.columns).length === 0) throw new Error(`La hoja ${definition.id} no tiene columnas`);
 		this.definition = definition;
 		this.idField = definition.idField ?? 'id';
@@ -173,7 +303,12 @@ export class SpreadBase {
 
 	/** Un tramo de filas. Con columnas `lookup`, trae el nombre de cada id en `labels` (SB-21). */
 	async list(query: ListQuery, context: Record<string, unknown> = {}): Promise<Page> {
-		const page = { ...(await this.source.list(this.checkQuery(query))) };
+		return this.readPage(query, { ctx: context });
+	}
+
+	private async readPage(query: ListQuery, scope: ReadScope): Promise<Page> {
+		const context = scope.ctx ?? {};
+		const page = { ...(await this.source.list(this.checkQuery(query), scope)) };
 		page.rows = page.rows.map((row) => this.mask(row));
 		const lookups = this.lookupFields();
 		if (lookups.length === 0) return page;
@@ -220,10 +355,15 @@ export class SpreadBase {
 	 * de cada id.
 	 */
 	async values(field: string, query: ListQuery, context: Record<string, unknown> = {}): Promise<ValuesResult> {
+		return this.readValues(field, query, { ctx: context });
+	}
+
+	private async readValues(field: string, query: ListQuery, scope: ReadScope): Promise<ValuesResult> {
+		const context = scope.ctx ?? {};
 		const spec = this.definition.columns[field];
 		if (!spec || !filterKind(spec.type)) throw new NotFoundError(`No se filtra por "${field}"`);
 		if (!this.source.values) throw new SpreadBaseError(400, 'values_not_supported', 'La fuente no lista valores distintos');
-		const rows = await this.source.values(field, this.checkQuery(query), MAX_DISTINCT_VALUES + 1);
+		const rows = await this.source.values(field, this.checkQuery(query), MAX_DISTINCT_VALUES + 1, scope);
 		const values = rows.slice(0, MAX_DISTINCT_VALUES).map((v) => ({ value: v.value, count: Number(v.count) }));
 		const result: ValuesResult = { values, truncated: rows.length > MAX_DISTINCT_VALUES };
 		if (spec.type === 'lookup' && spec.lookup) {
@@ -319,8 +459,8 @@ export class SpreadBase {
 		return spec.lookup;
 	}
 
-	async get(id: string): Promise<Row> {
-		const row = await this.read(this.source, id);
+	async get(id: string, context: Record<string, unknown> = {}): Promise<Row> {
+		const row = await this.read(this.source, id, { ctx: context });
 		if (!row) throw new NotFoundError(`No existe la fila ${id}`);
 		return row;
 	}
@@ -351,8 +491,8 @@ export class SpreadBase {
 	}
 
 	/** Una fila de la fuente, ya enmascarada. */
-	private async read(source: SheetSource, id: string): Promise<Row | undefined> {
-		const row = await source.get(id);
+	private async read(source: SheetSource, id: string, scope: ReadScope): Promise<Row | undefined> {
+		const row = await source.get(id, scope);
 		return row ? this.mask(row) : undefined;
 	}
 
@@ -368,10 +508,65 @@ export class SpreadBase {
 	 * Posición global de una fila dentro de una consulta. Es lo que permite al
 	 * cliente llevar a una fila que no está cargada. `null` si la consulta la excluye.
 	 */
-	async position(id: string, query: ListQuery): Promise<Position> {
-		await this.get(id);
-		const { position, total } = await this.source.position(id, this.checkQuery(query));
+	async position(id: string, query: ListQuery, context: Record<string, unknown> = {}): Promise<Position> {
+		return this.readPosition(id, query, { ctx: context });
+	}
+
+	private async readPosition(id: string, query: ListQuery, scope: ReadScope): Promise<Position> {
+		await this.get(id, scope.ctx);
+		const { position, total } = await this.source.position(id, this.checkQuery(query), scope);
 		return { id, position, total };
+	}
+
+	// -- la hoja con una condición más (sheet.query, SB-44) -------------------------
+
+	/**
+	 * The sheet's read with one more condition, outside the view: it only
+	 * narrows what the person may see. Editable: the rows are the sheet's rows
+	 * (id, `rowVersion`, canonical formats, lookup names, masked passwords).
+	 * The condition is `sql`…`` without the word WHERE; the library trusts it
+	 * (the host checks it first: in Aggy, QRY1).
+	 */
+	async query(where: Sql, options: SheetQueryOptions = {}, context: Record<string, unknown> = {}): Promise<QueryPage> {
+		const { columns, ...rest } = options;
+		const page = await this.readPage(this.asQuery(rest), { ctx: context, where: this.condition(where) });
+		return { ...page, sheet: this.id, columns: this.visibleColumns(columns) };
+	}
+
+	/** The checkbox list of a column, with the same condition (SB-44, P3). */
+	queryValues(where: Sql, field: string, options: SheetQueryOptions = {}, context: Record<string, unknown> = {}): Promise<ValuesResult> {
+		const { columns: _columns, ...rest } = options;
+		return this.readValues(field, this.asQuery(rest), { ctx: context, where: this.condition(where) });
+	}
+
+	/** «Go to row» with the same condition (SB-44, P3): `null` if the row does not meet it. */
+	queryPosition(where: Sql, id: string, options: SheetQueryOptions = {}, context: Record<string, unknown> = {}): Promise<Position> {
+		const { columns: _columns, ...rest } = options;
+		return this.readPosition(id, this.asQuery(rest), { ctx: context, where: this.condition(where) });
+	}
+
+	private condition(where: Sql): Sql {
+		if (!isSql(where)) throw new TypeError('sheet.query: the condition must be sql`…`');
+		return where;
+	}
+
+	private asQuery(o: Partial<ListQuery>): ListQuery {
+		return {
+			offset: o.offset ?? 0,
+			limit: o.limit ?? 100,
+			sort: o.sort ?? null,
+			fixedFilters: o.fixedFilters ?? {},
+			search: o.search ?? '',
+			columnFilters: o.columnFilters ?? []
+		};
+	}
+
+	/** The columns of the result, with their type; `columns` only chooses which are seen (the id always). */
+	private visibleColumns(only?: string[]): QueryColumn[] {
+		const wanted = only ? new Set([this.idField, ...only]) : null;
+		return Object.entries(this.definition.columns)
+			.filter(([field, spec]) => (!wanted || wanted.has(field)) && spec.type !== 'password')
+			.map(([name, spec]) => ({ name, type: (['number', 'date', 'datetime', 'boolean'].includes(spec.type) ? spec.type : 'text') as QueryColumn['type'] }));
 	}
 
 	/**
@@ -387,15 +582,15 @@ export class SpreadBase {
 			throw new ValidationError(`No se puede ordenar por "${query.sort.field}"`);
 		}
 		// Filtrar por una contraseña sería un oráculo para adivinar el hash: se ignora.
-		const filters = Object.fromEntries(
-			Object.entries(query.filters).filter(([field]) => field in columns && !this.passwordFields.includes(field))
+		const fixedFilters = Object.fromEntries(
+			Object.entries(query.fixedFilters ?? {}).filter(([field]) => field in columns && !this.passwordFields.includes(field))
 		);
-		const where = (query.where ?? []).filter((f) => f.field in columns && !this.passwordFields.includes(f.field));
-		for (const filter of where) {
+		const columnFilters = (query.columnFilters ?? []).filter((f) => f.field in columns && !this.passwordFields.includes(f.field));
+		for (const filter of columnFilters) {
 			const problem = checkFilter(filter, columns[filter.field]!.type);
 			if (problem) throw new ValidationError(problem);
 		}
-		return { ...query, filters, where };
+		return { ...query, search: query.search ?? '', fixedFilters, columnFilters };
 	}
 
 	// -- escritura ------------------------------------------------------------
@@ -436,7 +631,7 @@ export class SpreadBase {
 					return { result: saved.result, replayed: true, events: [] as ChangeEvent[] };
 				}
 			}
-			const { result, events } = await this.applyBatch(input, { ...context, tx }, source, tx);
+			const { result, events } = await this.applyBatch(input, { ...context, tx }, source, tx, { ctx: context });
 			if (key) await store.put(key, bodyHash, result);
 			return { result, replayed: false, events };
 		};
@@ -459,7 +654,8 @@ export class SpreadBase {
 		input: BatchInput,
 		ctx: BatchContext,
 		source: SheetSource,
-		tx: SheetTx | undefined
+		tx: SheetTx | undefined,
+		scope: ReadScope
 	): Promise<{ result: BatchResult; events: ChangeEvent[] }> {
 		// Bloquear primero, en orden de id: dos lotes sobre las mismas filas no se esperan en círculo.
 		if (tx) {
@@ -467,7 +663,7 @@ export class SpreadBase {
 			if (ids.length > 0) await tx.lock(ids);
 		}
 
-		await this.validateBatch(input, source, ctx);
+		await this.validateBatch(input, source, ctx, scope);
 
 		const result: BatchResult = { created: [], updated: [], deleted: [], notices: [], conflicts: [] };
 		const events: ChangeEvent[] = [];
@@ -476,7 +672,7 @@ export class SpreadBase {
 		// -- ediciones: concurrencia por campo (G-14) y política (G-15)
 		const toUpdate: { id: string; values: Record<string, CellValue>; row: Row }[] = [];
 		for (const { id, rowVersion, changes, base } of input.updates) {
-			const row = await this.read(source, id);
+			const row = await this.read(source, id, scope);
 			if (!row) {
 				result.conflicts.push({ op: 'update', id, reason: 'not_found', remote: null });
 				continue;
@@ -511,7 +707,7 @@ export class SpreadBase {
 		// -- bajas: eliminar lo que otro editó es siempre conflicto (G-16)
 		const toDelete: { id: string; row: Row }[] = [];
 		for (const { id, rowVersion } of input.deletes) {
-			const row = await this.read(source, id);
+			const row = await this.read(source, id, scope);
 			// Ya no existe: lo que el cliente quería ya ocurrió. No es un conflicto.
 			if (!row) {
 				result.deleted.push(id);
@@ -528,10 +724,17 @@ export class SpreadBase {
 		// Las contraseñas llegan ya como hash: ni los handlers ni la fuente ven el texto en claro.
 		for (const u of toUpdate) await this.hashPasswords(u.values, ctx);
 		const updated = this.handlers.updateMany
-			? await this.withVersions(source, await this.handlers.updateMany(toUpdate, ctx))
-			: await sequential(toUpdate, (u) => source.update(u.id, u.values));
+			? await this.withVersions(source, await this.handlers.updateMany(toUpdate, ctx), scope)
+			: await sequential(toUpdate, (u) => source.update(u.id, u.values, scope));
+		// Filas que quien guarda deja de ver con su vista (SB-44): se guardan solo si lo confirmó.
+		const left: LeavesScopeDetails['left'] = [];
 		updated.forEach((row, i) => {
 			const u = toUpdate[i]!;
+			if (isLeft(row)) {
+				left.push({ id: u.id, op: 'update' });
+				events.push({ sheet: this.id, op: 'update', id: u.id, fields: Object.keys(u.values), rowVersion: null });
+				return;
+			}
 			result.updated.push(this.mask({ ...row }));
 			events.push({ sheet: this.id, op: 'update', id: u.id, fields: Object.keys(u.values), rowVersion: row.rowVersion });
 		});
@@ -546,24 +749,43 @@ export class SpreadBase {
 		const toInsert = input.creates.map((c) => ({ values: { ...c.values } }));
 		for (const c of toInsert) await this.hashPasswords(c.values, ctx);
 		const created = this.handlers.insertMany
-			? await this.withVersions(source, await this.handlers.insertMany(toInsert, ctx))
-			: await sequential(toInsert, (c) => source.insert(c.values));
+			? await this.withVersions(source, await this.handlers.insertMany(toInsert, ctx), scope)
+			: await sequential(toInsert, (c) => source.insert(c.values, scope));
 		created.forEach((row, i) => {
 			const c = input.creates[i]!;
+			if (isLeft(row)) {
+				left.push({ id: row.id, key: c.key, op: 'create' });
+				events.push({ sheet: this.id, op: 'create', id: row.id, fields: Object.keys(c.values), rowVersion: null });
+				return;
+			}
 			result.created.push({ key: c.key, row: this.mask({ ...row }) });
 			events.push({ sheet: this.id, op: 'create', id: String(row[this.idField]), fields: Object.keys(c.values), rowVersion: row.rowVersion });
 		});
+
+		if (left.length > 0) {
+			// Sin confirmar, el lote entero se deshace (lanzar deshace la transacción) y la persona decide.
+			if (!input.confirm?.leavesScope) {
+				const details: LeavesScopeDetails = { left };
+				throw new SpreadBaseError(
+					409,
+					'leaves_scope',
+					left.length === 1 ? 'Al guardar dejarás de ver 1 fila' : `Al guardar dejarás de ver ${left.length} filas`,
+					details
+				);
+			}
+			result.left = left.map(({ id, key }) => (key ? { id, key } : { id }));
+		}
 
 		return { result, events };
 	}
 
 	/** Filas devueltas por un handler sin `rowVersion`: se vuelven a leer de la fuente, que lo calcula. */
-	private async withVersions(source: SheetSource, rows: Record<string, unknown>[]): Promise<Row[]> {
+	private async withVersions(source: SheetSource, rows: Record<string, unknown>[], scope: ReadScope): Promise<(Row | LeftRow)[]> {
 		return sequential(rows, async (row) => {
 			if (row.rowVersion !== undefined && row.rowVersion !== null) return row as Row;
-			const fresh = await source.get(String(row[this.idField]));
-			if (!fresh) throw new Error(`El handler devolvió la fila ${String(row[this.idField])}, pero la fuente no la encuentra`);
-			return fresh;
+			const id = String(row[this.idField]);
+			// No aparece con la vista de quien guarda: se guardó, pero ya no la ve (SB-44).
+			return (await source.get(id, scope)) ?? ({ left: true, id } as LeftRow);
 		});
 	}
 
@@ -575,7 +797,7 @@ export class SpreadBase {
 		);
 	}
 
-	private async validateBatch(input: BatchInput, source: SheetSource, ctx: BatchContext): Promise<void> {
+	private async validateBatch(input: BatchInput, source: SheetSource, ctx: BatchContext, scope: ReadScope): Promise<void> {
 		const problems: { path: string; message: string }[] = [];
 		const seen = new Set<string>();
 		const columns = this.definition.columns;
@@ -605,7 +827,7 @@ export class SpreadBase {
 			if (seen.has(u.id)) problems.push({ path: `updates[${i}].id`, message: 'Fila repetida en el lote' });
 			seen.add(u.id);
 			const targets = Object.fromEntries(Object.entries(u.changes).map(([f, c]) => [f, c?.to]));
-			const current = (await this.read(source, u.id)) ?? {};
+			const current = (await this.read(source, u.id, scope)) ?? {};
 			check(`updates[${i}].changes`, targets, { ...current, ...targets });
 		}
 		input.deletes.forEach((d, i) => {

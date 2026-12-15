@@ -79,7 +79,7 @@ const users: LookupSpec = {
 
 function sheet(lookup: LookupSpec = users) {
 	calls = [];
-	return new SpreadBase({
+	return new SpreadBase().createSheet({
 		id: 'tasks',
 		allowInsert: true,
 		columns: {
@@ -92,7 +92,7 @@ function sheet(lookup: LookupSpec = users) {
 	});
 }
 
-const query = { offset: 0, limit: 100, sort: null, filters: {}, search: '' };
+const query = { offset: 0, limit: 100, sort: null, fixedFilters: {}, search: '' };
 
 describe('esquema', () => {
 	it('viaja sin funciones, con las columnas de la mini tabla y si sabe resolver', () => {

@@ -36,7 +36,7 @@ beforeEach(async () => {
 
 let seq = 10;
 const sheet = () =>
-	new SpreadBase({
+	new SpreadBase().createSheet({
 		id: 'archivos',
 		allowInsert: true,
 		columns: {
@@ -57,7 +57,7 @@ const change = (row: Row, field: string, to: unknown) => ({ id: String(row.id), 
 describe('file y folder en Postgres (SB-38)', () => {
 	it('lee: el JSON como objeto (jsonb), una lista vacía y la URL suelta de SB-30 como texto', async () => {
 		const s = sheet();
-		const [p1, p2] = (await s.list({ offset: 0, limit: 10, sort: null, filters: {}, search: '' })).rows;
+		const [p1, p2] = (await s.list({ offset: 0, limit: 10, sort: null, fixedFilters: {}, search: '' })).rows;
 		expect(p1).toMatchObject({ contrato: '/uploads/docs/a1/contrato.pdf', ficha: null, carpeta: null });
 		expect(p2).toMatchObject({ ficha: { url: '/uploads/docs/b2/ficha.pdf', nombre: 'ficha.pdf', tipo: 'application/pdf', tamano: 2048 }, carpeta: [] });
 	});
@@ -103,6 +103,6 @@ describe('file y folder en Postgres (SB-38)', () => {
 	it('el esquema anuncia folder y una carpeta no se filtra', async () => {
 		const s = sheet();
 		expect(s.schema().columns.carpeta).toEqual({ type: 'folder', label: 'Carpeta' });
-		await expect(s.values('carpeta', { offset: 0, limit: 10, sort: null, filters: {}, search: '' })).rejects.toMatchObject({ status: 404 });
+		await expect(s.values('carpeta', { offset: 0, limit: 10, sort: null, fixedFilters: {}, search: '' })).rejects.toMatchObject({ status: 404 });
 	});
 });

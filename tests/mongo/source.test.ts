@@ -12,6 +12,7 @@ import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { ObjectId } from 'mongodb';
 import type { ClientSession, Db } from 'mongodb';
 import { SpreadBase, mongoSource, parseBatch, types } from '@spreadbase/server';
+import type { Sheet } from '@spreadbase/server';
 import type { BatchInput, Row, SheetHandlers } from '@spreadbase/server';
 import { connectMongo } from '../support/mongo.ts';
 
@@ -73,7 +74,7 @@ const columns = {
 };
 
 function sheet(opts: { policy?: 'merge' | 'strict'; handlers?: SheetHandlers; versionField?: string } = {}) {
-	return new SpreadBase({
+	return new SpreadBase().createSheet({
 		id: 'products',
 		allowInsert: true,
 		allowDelete: true,
@@ -93,7 +94,7 @@ function sheet(opts: { policy?: 'merge' | 'strict'; handlers?: SheetHandlers; ve
 }
 
 const WRITABLE = ['name', 'sku', 'price', 'status', 'since'];
-const query = (q: Partial<Parameters<SpreadBase['list']>[0]> = {}) => ({ offset: 0, limit: 100, sort: null, filters: {}, search: '', ...q });
+const query = (q: Partial<Parameters<Sheet['list']>[0]> = {}) => ({ offset: 0, limit: 100, sort: null, fixedFilters: {}, search: '', ...q });
 const short = (rows: Row[]) => rows.map((r) => Object.keys(id).find((k) => id[k] === r.id));
 
 /** Edición como la manda el cliente: `from`/`to` del campo y `base` con lo demás que leyó. */
@@ -135,7 +136,7 @@ describe.skipIf(!client)('mongoSource · lectura', () => {
 
 	it('filtra por columna y busca sin distinguir acentos ni mayúsculas', async () => {
 		const s = sheet();
-		expect((await s.list(query({ filters: { status: ['active'] } }))).total).toBe(3);
+		expect((await s.list(query({ fixedFilters: { status: ['active'] } }))).total).toBe(3);
 		expect(short((await s.list(query({ search: 'camion' }))).rows)).toEqual(['p1']); // el «Camión Ajeno» es de otra tabla
 		expect(short((await s.list(query({ search: 'GRUA' }))).rows)).toEqual(['p2']);
 		expect(short((await s.list(query({ search: 'tra-003' }))).rows)).toEqual(['p3']);
@@ -144,7 +145,7 @@ describe.skipIf(!client)('mongoSource · lectura', () => {
 	it('da la posición de una fila en la consulta, o null si la excluye', async () => {
 		const s = sheet();
 		expect(await s.position(id.p3!, query({ sort: { field: 'price', dir: 'asc' } }))).toEqual({ id: id.p3, position: 2, total: 5 });
-		expect(await s.position(id.p2!, query({ filters: { status: ['active'] } }))).toEqual({ id: id.p2, position: null, total: 3 });
+		expect(await s.position(id.p2!, query({ fixedFilters: { status: ['active'] } }))).toEqual({ id: id.p2, position: null, total: 3 });
 	});
 
 	it('la huella cambia con cualquier escritura en un campo escribible, venga de donde venga', async () => {
@@ -168,7 +169,7 @@ describe.skipIf(!client)('mongoSource · lectura', () => {
 describe.skipIf(!client)('mongoSource · colecciones grandes (SB-35)', () => {
 	const BIG = 'sb_test_big';
 	const big = (opts: { count?: 'exact' | 'auto' | 'estimate'; filter?: Record<string, unknown> } = {}) =>
-		new SpreadBase({
+		new SpreadBase().createSheet({
 			id: 'big',
 			columns: { id: { type: types.TEXT, label: 'ID' }, grupo: { type: types.TEXT, label: 'Grupo' } },
 			source: mongoSource({ client: client!, db, collection: BIG, exactCountUpTo: 100, ...opts })
@@ -182,7 +183,7 @@ describe.skipIf(!client)('mongoSource · colecciones grandes (SB-35)', () => {
 	it('la colección entera se estima con los metadatos; con filtro se cuenta exacto; al final, lo que hay', async () => {
 		expect((await big().list(query({ limit: 10 }))).total).toBe(500);
 		expect((await big({ filter: { grupo: 'g1' } }).list(query({ limit: 10 }))).total).toBe(100);
-		expect((await big().list(query({ limit: 10, filters: { grupo: ['g2'] } }))).total).toBe(100);
+		expect((await big().list(query({ limit: 10, fixedFilters: { grupo: ['g2'] } }))).total).toBe(100);
 		const last = await big({ count: 'estimate' }).list(query({ offset: 495, limit: 100 }));
 		expect(last.rows).toHaveLength(5);
 		expect(last.total).toBe(500);
@@ -358,7 +359,7 @@ describe.skipIf(!client)('mongoSource · transacción y handlers (SB-19, SB-20)'
 	});
 
 	it('sin replica set o con transactions: false, el motor aplica los lotes de uno en uno', async () => {
-		const s = new SpreadBase({
+		const s = new SpreadBase().createSheet({
 			id: 'products',
 			columns,
 			source: mongoSource({ db, collection: DOCS, filter: { accountId, dataTableId }, transactions: false })

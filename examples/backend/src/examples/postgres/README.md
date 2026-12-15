@@ -9,9 +9,9 @@ corriendo. Muestra cómo conviven las tres piezas:
 
 | Pieza | Dónde | Qué hace aquí |
 |---|---|---|
-| **Fuente** | `postgresSource` en `products.service.js` | Lee de la vista `v_products`, bloquea sobre `products`, calcula la huella de cada fila y guarda la idempotencia. Trae su transacción |
+| **Fuente** | `orchestrator.sb.createSheet({ table, view })` en `products.service.js` (SB-44) | Lee del `select` de cada persona (`view: (ctx) => sql`…``: «demo» ve todo; otro `x-user`, solo sus productos), bloquea sobre `products`, calcula la huella de cada fila y guarda la idempotencia. Trae su transacción |
 | **Handlers** | `insertMany` / `updateMany` / `deleteMany` del servicio | Las reglas de la tienda, dentro de la transacción (`ctx.tx.db`) |
-| **Motor** | `SpreadBase` | Valida, compara versiones, decide conflictos y avisos, responde |
+| **Motor** | la hoja (`Sheet`) | Valida, compara versiones, decide conflictos y avisos, responde |
 
 Reglas de negocio del ejemplo:
 
@@ -65,11 +65,11 @@ src/examples/postgres/
         ├── index.js                 los módulos de la API
         ├── users/
         │   ├── users.sheet.js           la hoja de usuarios: contraseña y casilla
-        │   ├── users.service.js         SQL de usuarios + `lookup` + la hoja (SpreadBase + postgresSource)
+        │   ├── users.service.js         SQL de usuarios + `lookup` + la hoja (`sb.createSheet`)
         │   └── users.routes.js          /users/sheet con sheetRouter
         └── products/
             ├── products.sheet.js        productsSheet({ users }): columnas de la hoja
-            ├── products.service.js      SpreadBase + postgresSource + handlers
+            ├── products.service.js      `sb.createSheet` + vista por persona + handlers + consultas (`runQuery`)
             ├── products.controller.js
             └── products.routes.js       /products/sheet (protocolo, con /lookup/:field) + /products/:id/price-history (REST normal)
 ```

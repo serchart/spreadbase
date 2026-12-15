@@ -47,7 +47,7 @@
 
 			{#if controller.activeFilterCount > 0}
 				<ul class="flex flex-col gap-2" aria-label="Filtros activos">
-					{#each controller.where as filter (filter.field)}
+					{#each controller.columnFilters as filter (filter.field)}
 						<li class="card card-border border-base-300 bg-base-100 flex-row items-center gap-2 px-3 py-2">
 							<ListFilter size={14} class="shrink-0" aria-hidden="true" />
 							<span class="min-w-0 flex-1">{controller.describeFilter(filter)}</span>

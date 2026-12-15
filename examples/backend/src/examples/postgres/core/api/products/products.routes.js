@@ -19,6 +19,7 @@ export default function createProductsRoutes() {
 	router.get('/sheet/:id/position', (req, res) => controller.position(req, res));
 	router.get('/sheet/:id', (req, res) => controller.get(req, res));
 	router.post('/sheet/batch', (req, res) => controller.batch(req, res));
+	router.post('/sheet/query', (req, res) => controller.query(req, res));
 	router.use('/sheet', sheetUpload(productsService.sheet));
 
 	// …las demás rutas del módulo (REST normal, con { success, data }).

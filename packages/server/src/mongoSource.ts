@@ -1,7 +1,13 @@
 import { createHash } from 'node:crypto';
 import { filterKind, fold } from '@spreadbase/core';
 import type { BatchResult, CellValue, ColumnFilter, ColumnType, DistinctValue, ListQuery, Page, Row, SheetDefinition } from '@spreadbase/core';
-import type { IdempotencyStore, SheetSource, SheetTx } from './source.ts';
+import type { ReadScope, IdempotencyStore, SheetSource, SheetTx } from './source.ts';
+import { SpreadBaseError } from './errors.ts';
+
+/** La condición de `sheet.query` es SQL (SB-44): Mongo no la entiende. */
+function noSql(scope?: ReadScope) {
+	if (scope?.where) throw new SpreadBaseError(400, 'query_not_supported', 'sheet.query necesita una fuente SQL (Postgres)');
+}
 
 /*
 	Lo mínimo del driver `mongodb`: la librería no depende de él (como `pg` en
@@ -381,15 +387,15 @@ export function mongoSource(options: MongoSourceOptions): SheetSource {
 	/** `$match` de la consulta: filtro fijo de la fuente, filtros fijos de la hoja (SB-28), filtros (SB-33) y búsqueda. */
 	function match(query: ListQuery): Doc {
 		const exprs: unknown[] = [];
-		for (const [field, values] of Object.entries(query.filters)) {
+		for (const [field, values] of Object.entries(query.fixedFilters)) {
 			if (!isColumn(field) || values.length === 0) continue;
 			exprs.push({ $in: [{ $ifNull: [toStr(ref(field)), ''] }, values] });
 		}
-		for (const filter of query.where ?? []) {
+		for (const filter of query.columnFilters ?? []) {
 			const expr = filterExpr(filter);
 			if (expr !== null) exprs.push(expr);
 		}
-		const needle = fold(query.search.trim());
+		const needle = fold((query.search ?? '').trim());
 		if (needle) {
 			const marked = columns().filter(([, c]) => c.searchable).map(([f]) => f);
 			const fields = marked.length ? marked : columns().filter(([, c]) => c.type === 'text').map(([f]) => f);
@@ -459,7 +465,8 @@ export function mongoSource(options: MongoSourceOptions): SheetSource {
 				idField = d.idField ?? 'id';
 			},
 
-			async list(query): Promise<Page> {
+			async list(query, scope): Promise<Page> {
+				noSql(scope);
 				const m = match(query);
 				const { fields, sort } = sortStages(query);
 				const pipeline: Doc[] = [{ $match: m }];
@@ -474,7 +481,8 @@ export function mongoSource(options: MongoSourceOptions): SheetSource {
 				return { rows: docs.map(toRow), total, offset: query.offset, limit: query.limit, version: 0 };
 			},
 
-			async position(id, query) {
+			async position(id, query, scope) {
+				noSql(scope);
 				const m = match(query);
 				const { fields, sort } = sortStages(query);
 				const total = await collection.countDocuments(m, { ...opts, ...collation });
@@ -503,7 +511,8 @@ export function mongoSource(options: MongoSourceOptions): SheetSource {
 
 			get,
 
-			async values(field, query, limit) {
+			async values(field, query, limit, scope) {
+				noSql(scope);
 				const type = def().columns[field]?.type;
 				const docs = await collection
 					.aggregate(
@@ -535,9 +544,8 @@ export function mongoSource(options: MongoSourceOptions): SheetSource {
 				if (options.versionField) doc[options.versionField] = 1;
 				const { insertedId } = await collection.insertOne(doc, opts);
 				const id = String(plain(docId === '_id' ? insertedId : doc[docId]));
-				const row = await get(id);
-				if (!row) throw new Error(`mongoSource: el documento creado ${id} no aparece con el filtro de la hoja`);
-				return row;
+				// Si el filtro de la hoja ya no lo incluye, se guardó pero quien guarda no lo ve (SB-44).
+				return (await get(id)) ?? { left: true as const, id };
 			},
 
 			async update(id, values: Record<string, CellValue>) {
@@ -547,9 +555,7 @@ export function mongoSource(options: MongoSourceOptions): SheetSource {
 					if (options.versionField) update.$inc = { [options.versionField]: 1 };
 					await collection.updateOne(await byId(id), update, opts);
 				}
-				const row = await get(id);
-				if (!row) throw new Error(`mongoSource: el documento ${id} no aparece con el filtro de la hoja tras actualizarlo`);
-				return row;
+				return (await get(id)) ?? { left: true as const, id };
 			},
 
 			async remove(id) {
