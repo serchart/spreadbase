@@ -111,6 +111,15 @@ const foldSearch = (s: string) =>
 const likeLiteral = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
 
 /**
+ * Selección múltiple (SB-41), guardada como JSON en `jsonb` (recomendado) o en
+ * texto: la lista como `jsonb`, o `[]` si está vacía o no es una lista.
+ */
+function multiExpr(col: string): string {
+	const json = `NULLIF(${col}::text, '')::jsonb`;
+	return `(CASE WHEN jsonb_typeof(${json}) = 'array' THEN ${json} ELSE '[]'::jsonb END)`;
+}
+
+/**
  * Cómo se agrupa y compara una columna en los filtros (SB-33), igual que
  * `filterValueOf` de core: número como número, fecha-hora por su día, texto
  * vacío como NULL.
@@ -138,6 +147,20 @@ function filterExpr(col: string, type: ColumnType | undefined): string {
 function filterClause(filter: ColumnFilter, type: ColumnType, param: (value: unknown) => string): string {
 	const col = ident(filter.field);
 	const kind = filterKind(type);
+	// Selección múltiple (SB-41): «contiene alguna de» las elegidas (`?|`); vacía = sin ninguna.
+	if (type === 'multiselect') {
+		const list = multiExpr(col);
+		const none = `${list} = '[]'::jsonb`;
+		if (filter.op === 'empty') return none;
+		if (filter.op === 'not_empty') return `NOT (${none})`;
+		if (filter.op !== 'in') return 'false';
+		const values = filter.values ?? [];
+		const present = values.filter((v) => v !== null).map(String);
+		const parts: string[] = [];
+		if (present.length) parts.push(`${list} ?| ${param(present)}::text[]`);
+		if (values.some((v) => v === null)) parts.push(none);
+		return parts.length ? `(${parts.join(' OR ')})` : 'false';
+	}
 	const expr = filterExpr(col, type);
 	const blank = `${expr} IS NULL`;
 	switch (filter.op) {
@@ -231,7 +254,9 @@ function whereText(
 	if (options.where) clauses.push(conditionText(options.where, p));
 	for (const [field, values] of Object.entries(query.fixedFilters ?? {})) {
 		if (!columns.has(field) || values.length === 0) continue;
-		clauses.push(`${ident(field)}::text = ANY(${p.add(values)})`);
+		// Selección múltiple (SB-41): la fila pasa si tiene alguno de los valores.
+		if (columns.get(field)!.type === 'multiselect') clauses.push(`${multiExpr(ident(field))} ?| ${p.add(values)}::text[]`);
+		else clauses.push(`${ident(field)}::text = ANY(${p.add(values)})`);
 	}
 	for (const filter of query.columnFilters ?? []) {
 		const info = columns.get(filter.field);
@@ -347,12 +372,13 @@ export function postgresSource(options: PostgresSourceOptions): SheetSource {
 	 */
 	const isFileColumn = (field: string) => {
 		const type = def().columns[field]?.type;
-		return type === 'file' || type === 'folder';
+		// La selección múltiple (SB-41) también va como JSON: una lista de valores.
+		return type === 'file' || type === 'folder' || type === 'multiselect';
 	};
 	function fromDb<T extends Record<string, unknown> | undefined>(row: T): T {
 		if (!row) return row;
 		for (const [field, c] of columns()) {
-			if (c.type !== 'file' && c.type !== 'folder') continue;
+			if (c.type !== 'file' && c.type !== 'folder' && c.type !== 'multiselect') continue;
 			const v = row[field];
 			if (typeof v === 'string' && /^\s*[[{]/.test(v)) {
 				try {
@@ -570,6 +596,24 @@ export function postgresSource(options: PostgresSourceOptions): SheetSource {
 				const { cte, from } = await origin(scope, p);
 				const w = whereText(query, columnInfo, p, { idField, where: scope?.where });
 				const type = def().columns[field]?.type;
+				// Selección múltiple (SB-41): cada opción con las filas que la contienen; las que no tienen ninguna, vacías.
+				if (type === 'multiselect') {
+					const multi = await run(
+						() =>
+							guarded(db, scope, (c) =>
+								c.query(
+									`${cte}SELECT value, count FROM (
+										SELECT e.value AS value, count(*)::int AS count
+										FROM ${from} LEFT JOIN LATERAL jsonb_array_elements_text(${multiExpr(`${from}.${ident(field)}`)}) AS e(value) ON true
+										${w} GROUP BY 1
+									) v ORDER BY v.value NULLS FIRST LIMIT ${p.add(limit)}`,
+									p.values
+								)
+							),
+						scope
+					);
+					return multi.rows.map((r) => ({ value: r.value === null ? null : String(r.value), count: Number(r.count) })) as DistinctValue[];
+				}
 				const textual = type === 'text' || type === 'select' || type === 'lookup';
 				const collate = options.collation && textual ? ` COLLATE ${ident(options.collation)}` : '';
 				const { rows } = await run(
