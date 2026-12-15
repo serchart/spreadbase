@@ -47,14 +47,16 @@ export type BatchContext = Record<string, unknown> & { tx?: SheetTx };
  *
  * `insertMany` y `updateMany` devuelven las filas resultantes, en el mismo
  * orden en que las recibieron. El `rowVersion` lo pone la fuente: si la fila
- * devuelta no lo trae, el motor la vuelve a leer.
+ * devuelta no lo trae, el motor la vuelve a leer. Un handler que escribe con
+ * la fuente (`ctx.tx.insert`, `ctx.tx.update`) puede devolver tal cual lo que
+ * ella dio, `LeftRow` incluido (la fila salió de la vista, SB-44).
  */
 export interface SheetHandlers {
-	insertMany?: (items: { values: Record<string, CellValue> }[], ctx: BatchContext) => MaybePromise<Record<string, unknown>[]>;
+	insertMany?: (items: { values: Record<string, CellValue> }[], ctx: BatchContext) => MaybePromise<(Record<string, unknown> | LeftRow)[]>;
 	updateMany?: (
 		items: { id: string; values: Record<string, CellValue>; row: Row }[],
 		ctx: BatchContext
-	) => MaybePromise<Record<string, unknown>[]>;
+	) => MaybePromise<(Record<string, unknown> | LeftRow)[]>;
 	deleteMany?: (items: { id: string; row: Row }[], ctx: BatchContext) => MaybePromise<void>;
 }
 
@@ -780,8 +782,9 @@ export class Sheet {
 	}
 
 	/** Filas devueltas por un handler sin `rowVersion`: se vuelven a leer de la fuente, que lo calcula. */
-	private async withVersions(source: SheetSource, rows: Record<string, unknown>[], scope: ReadScope): Promise<(Row | LeftRow)[]> {
+	private async withVersions(source: SheetSource, rows: (Record<string, unknown> | LeftRow)[], scope: ReadScope): Promise<(Row | LeftRow)[]> {
 		return sequential(rows, async (row) => {
+			if (isLeft(row)) return row;
 			if (row.rowVersion !== undefined && row.rowVersion !== null) return row as Row;
 			const id = String(row[this.idField]);
 			// No aparece con la vista de quien guarda: se guardó, pero ya no la ve (SB-44).

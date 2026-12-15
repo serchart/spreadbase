@@ -28,6 +28,8 @@ export interface SheetOptions extends RemoteOptions {
 	windowSize?: number;
 	/** Orden inicial, en lugar del de la hoja en el servidor (SB-33): `{ field: 'due_date', dir: 'desc' }`. */
 	sort?: SortSpec;
+	/** Búsqueda inicial de la caja de la barra (SB-44): la hoja abre ya buscando ese texto. */
+	search?: string;
 	/**
 	 * Consultas (SB-44): la hoja con una condición escrita en el panel de
 	 * consulta, o un resultado de solo lectura. La hoja no interpreta el SQL:
@@ -301,6 +303,7 @@ export class Sheet {
 			frozenColumns: options.frozenColumns,
 			height: options.height,
 			sort: sort ?? options.sort,
+			search: options.search,
 			// Con filtros fijos, las altas nacen dentro de esa parte (un contacto nuevo es de ese cliente).
 			fixedValues: fixedValues(options.fixedFilters)
 		});

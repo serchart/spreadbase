@@ -528,6 +528,8 @@ export interface GridConfig {
 	 * lo cambia desde el encabezado; su elección se recuerda en la pestaña.
 	 */
 	sort?: SortSpec;
+	/** Búsqueda inicial de la caja de la barra (SB-44). La que la persona dejó en la pestaña manda. */
+	search?: string;
 }
 
 // ---------------------------------------------------------------------------

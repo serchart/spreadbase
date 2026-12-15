@@ -31,6 +31,8 @@
 - **Client**: a search box in every server sheet; `Sheet` options `query: { fetch, sql }`,
   `sheet.setQuery(sql | null)`, `QueryPanel`, and read-only results with `new Sheet({ query })`.
 - `parseQueryRequest` for the host's query endpoint.
+- `new Sheet(url, { search })`: the sheet opens already searching that text (the person's search in the tab wins).
+- Write handlers may return what `ctx.tx.insert`/`ctx.tx.update` returned as is, `LeftRow` included.
 - Multiple-choice columns (SB-41, 0.1.5) work with all of the above: the per-person view,
   `sheet.query` and its checkbox list, `fixedFilters`/`columnFilters`, in memory, Postgres and Mongo.
 

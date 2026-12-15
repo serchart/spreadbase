@@ -464,6 +464,7 @@ export class GridController {
 	/** La consulta recordada en la pestaña, o el orden inicial de la configuración. */
 	private restoreQuery(): void {
 		this.sort = this.config.sort ?? null;
+		this.search = this.config.search ?? '';
 		if (!this.queryable) return;
 		let saved: { sort?: SortSpec | null; columnFilters?: ColumnFilter[]; search?: string } | null = null;
 		try {
