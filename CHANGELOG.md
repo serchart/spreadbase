@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (SB-44, branch `feat/sb-44`)
+## 0.2.0
 
 ### Breaking
 
