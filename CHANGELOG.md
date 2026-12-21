@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.1
+
+### Fixed
+
+- **`Field` looks like the cell when closed:** a `select` shows the chosen option's icon
+  (`Option.icon`) before its label, and a `multiselect` shows the same chips with icons as the
+  cell, instead of plain text.
+
 ## 0.2.0
 
 ### Breaking
