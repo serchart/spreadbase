@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.2
+
+### Added
+
+- **Action column as a cell:** `action.variant: 'cell'` draws the action like a text cell (left
+  aligned, full width, truncated with «…», icon at the end) instead of a centered button.
+- **`action.placeholder`:** muted text shown when the row's label is empty.
+
 ## 0.2.1
 
 ### Fixed
