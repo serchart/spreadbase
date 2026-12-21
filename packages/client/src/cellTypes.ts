@@ -2794,26 +2794,40 @@ const actionType: CellTypeDef = {
 			const row = Number.isFinite(y) ? ctx.rowAt?.(y) : undefined;
 			return row ? action.label(row) : '';
 		};
+		// `cell`: se ve como una celda de texto, con el ícono al final (ver `ColumnAction.variant`).
+		const asCell = action?.variant === 'cell';
 		const paint = (cell: HTMLTableCellElement, y: number) => {
 			const label = labelOf(Number(y));
+			// Sin texto de la fila: el `placeholder`, atenuado, solo si el texto se muestra.
+			const empty = !label && showLabel && !!action?.placeholder;
+			const name = label || action?.placeholder || 'Acción';
 			const current = cell.querySelector<HTMLButtonElement>(':scope > .oc-action');
 			// El botón ya está y su texto no cambió: nada que hacer.
-			if (current && current.getAttribute('aria-label') === (label || 'Acción')) return;
+			if (current && current.getAttribute('aria-label') === name && current.classList.contains('is-empty') === empty) return;
 			cell.innerHTML = '';
 			if (!action) return;
 			const button = document.createElement('button');
 			button.type = 'button';
-			button.className = action.variant === 'primary' ? 'oc-action is-primary' : 'oc-action';
-			button.title = label || 'Acción';
-			button.setAttribute('aria-label', label || 'Acción');
+			button.className = ['oc-action', action.variant === 'primary' && 'is-primary', asCell && 'is-cell', empty && 'is-empty']
+				.filter(Boolean)
+				.join(' ');
+			button.title = name;
+			button.setAttribute('aria-label', name);
 			// Un clic de acción no debe dejar el foco en el botón: el teclado
 			// sigue en la hoja, igual que con la toolbar.
 			button.addEventListener('mousedown', (e) => e.preventDefault());
-			button.innerHTML = html;
-			if (showLabel && label) {
-				const text = document.createElement('span');
-				text.textContent = label;
-				button.appendChild(text);
+			const text = showLabel && (label || empty) ? document.createElement('span') : null;
+			if (text) {
+				text.className = empty ? 'oc-action__text is-placeholder' : 'oc-action__text';
+				text.textContent = label || action.placeholder!;
+			}
+			// Como celda, el texto primero y el ícono al final; si no, el ícono delante.
+			if (asCell) {
+				if (text) button.appendChild(text);
+				button.insertAdjacentHTML('beforeend', html);
+			} else {
+				button.innerHTML = html;
+				if (text) button.appendChild(text);
 			}
 			cell.appendChild(button);
 		};
@@ -2829,7 +2843,7 @@ const actionType: CellTypeDef = {
 				}
 			},
 			readOnly: true,
-			align: 'center'
+			align: asCell ? 'left' : 'center'
 		};
 	}
 };

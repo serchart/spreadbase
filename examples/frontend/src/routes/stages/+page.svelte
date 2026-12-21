@@ -9,7 +9,9 @@
 - **Etapas**: la tabla de etapas; el nombre lleva el ícono de su propio campo.
 - **Fuente directa**: la misma hoja de casos con un `RemoteDataSource` escrito a
   mano (`fetch`): los nombres e íconos de «Etapa» que manda el servidor
-  (`labels`, `icons`) se usan igual que con `Sheet(url)`.
+  (`labels`, `icons`) se usan igual que con `Sheet(url)`. «Resumen» es una
+  acción que se ve como celda (`variant: 'cell'`): abre el detalle; los
+  casos en «Cerrado» muestran el `placeholder`.
 
 Backend: examples/backend/src/examples/stages/
 -->
@@ -19,6 +21,7 @@ Backend: examples/backend/src/examples/stages/
 	import ArrowDown from '@lucide/svelte/icons/arrow-down';
 	import ArrowUp from '@lucide/svelte/icons/arrow-up';
 	import CalendarCheck from '@lucide/svelte/icons/calendar-check';
+	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import CircleCheck from '@lucide/svelte/icons/circle-check';
 	import FileText from '@lucide/svelte/icons/file-text';
 	import Hourglass from '@lucide/svelte/icons/hourglass';
@@ -65,6 +68,21 @@ Backend: examples/backend/src/examples/stages/
 		columns: [
 			{ field: 'id', label: 'ID', type: 'text', width: 80, readOnly: true },
 			{ field: 'title', label: 'Asunto', type: 'text', width: 160, readOnly: true },
+			// Una acción que se ve como celda: el resumen de la fila abre su detalle; sin resumen, el `placeholder`.
+			{
+				field: 'summary',
+				label: 'Resumen',
+				type: 'action',
+				width: 190,
+				action: {
+					// La fila trae solo las columnas de esta vista: el resumen sale de ellas. En «Cerrado» (`st_4`) no hay nada pendiente.
+					label: (row) => (row.stage_id === 'st_4' ? '' : `${row.title} · seguimiento pendiente con el cliente`),
+					placeholder: 'Sin pendientes',
+					variant: 'cell',
+					icon: ChevronRight,
+					onclick: (row) => (opened = row)
+				}
+			},
 			{
 				field: 'stage_id',
 				label: 'Etapa',

@@ -498,6 +498,52 @@
 	text-overflow: ellipsis;
 }
 
+/* El texto atenuado de una fila sin texto (`placeholder`), como lo vacío de otras celdas. */
+.oc-action .is-placeholder {
+	color: var(--dg-fg-muted);
+	font-weight: 400;
+}
+
+/*
+	Acción como celda (`variant: 'cell'`): un texto que se abre al pulsarlo. Ocupa
+	la celda con el mismo relleno y alto de una celda de texto (4 px, `1em`); el
+	ícono va al final, tenue hasta pasar el ratón.
+*/
+.oc-grid .jss_worksheet > tbody > tr > td:has(> .oc-action.is-cell) {
+	padding: 0;
+}
+
+.oc-action.is-cell {
+	display: flex;
+	justify-content: flex-start;
+	width: 100%;
+	height: auto;
+	padding: 4px;
+	border: 0;
+	border-radius: 0;
+	font-weight: 400;
+	line-height: 1em;
+	text-align: left;
+}
+
+.oc-action.is-cell .oc-action__text {
+	flex: 1 1 auto;
+	min-width: 0;
+}
+
+.oc-action.is-cell svg {
+	width: 12px;
+	height: 12px;
+	margin-left: auto;
+	color: var(--dg-fg-muted);
+	opacity: 0.5;
+	transition: opacity var(--oc-t-fast, 120ms) var(--oc-ease, ease);
+}
+
+.oc-action.is-cell:hover svg {
+	opacity: 1;
+}
+
 /* ------------------------------------------------------------------------
    Texto recortado a N líneas (`clampedTextCell`) y su globo
 ------------------------------------------------------------------------ */

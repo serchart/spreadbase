@@ -187,8 +187,25 @@ export interface ColumnAction {
 	showLabel?: boolean;
 	/** Qué hacer al pulsarlo. Recibe la fila actual y su posición, 0-based. */
 	onclick: (row: GridRow, rowIndex: number) => void;
-	/** `primary`: con el color de acento, como la acción principal de la página. Default: discreto. */
-	variant?: 'default' | 'primary';
+	/**
+	 * Cómo se ve el botón. Default: discreto, un botón fantasma centrado.
+	 * - `primary`: con el color de acento, como la acción principal de la página.
+	 * - `cell`: como una celda de texto que se abre al pulsarla (un resumen que
+	 *   lleva a su diálogo): alineado a la izquierda, ocupa la celda, el texto se
+	 *   recorta con «…» y el `icon` va al final, tenue hasta pasar el ratón. Sin
+	 *   borde de botón; al pasar el ratón, el fondo de hover de la hoja.
+	 *
+	 * ```ts
+	 * { label: (row) => summaryOf(row), variant: 'cell', placeholder: 'Sin configurar', icon: ChevronRight, onclick }
+	 * ```
+	 */
+	variant?: 'default' | 'primary' | 'cell';
+	/**
+	 * Texto atenuado cuando el de la fila sale vacío (`label: (row) => ''`),
+	 * con cualquier `variant` y `showLabel`. También es el nombre accesible del
+	 * botón en esa fila. Sin él, la celda muestra solo el ícono.
+	 */
+	placeholder?: string;
 }
 
 /** Un error de validación, con su ubicación exacta en la grilla. */

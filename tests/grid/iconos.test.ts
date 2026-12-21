@@ -8,7 +8,8 @@
  *   a la etiqueta.
  * - Una fuente remota escrita a mano también entrega nombres e íconos de sus
  *   `lookup`: el buscador abre con la lista completa.
- * - `ColumnAction.label` como función de la fila («#1001»).
+ * - `ColumnAction.label` como función de la fila («#1001»), y la acción que se
+ *   ve como celda (`variant: 'cell'`, con `placeholder`) en la fuente directa.
  *
  * Ninguna guarda: lo editado se queda en el borrador de un contexto nuevo.
  */
@@ -210,5 +211,61 @@ describe('acción con el texto de la fila', () => {
 		await grid.editText(3, 'Folio', '2003');
 		await expect.poll(() => grid.row(3).locator('.oc-action').innerText().then((t) => t.trim())).toBe('#2003');
 		expect(await grid.row(3).locator('.oc-action').getAttribute('aria-label')).toBe('#2003');
+	});
+});
+
+describe('acción que se ve como celda (variant: cell)', () => {
+	it('IC-12 · texto a la izquierda que llena la celda, ícono al final, placeholder atenuado y el clic abre la fila', async () => {
+		const { grid, page, shot } = await open('directa');
+		const cell = grid.cell(grid.row(1), 'Resumen');
+		const button = cell.locator('.oc-action');
+		await expect.poll(() => button.innerText().then((t) => t.trim())).toBe('Caso 1001 · seguimiento pendiente con el cliente');
+		expect(await button.getAttribute('aria-label')).toBe('Caso 1001 · seguimiento pendiente con el cliente');
+		expect(await button.evaluate((b) => b.tagName)).toBe('BUTTON');
+
+		// A la izquierda y del ancho de la celda; el ícono, después del texto.
+		const layout = await cell.evaluate((td) => {
+			const b = td.querySelector('.oc-action')!;
+			const text = b.querySelector('.oc-action__text')!;
+			const svg = b.querySelector('svg')!;
+			const box = (el: Element) => el.getBoundingClientRect();
+			return {
+				align: getComputedStyle(td).textAlign,
+				justify: getComputedStyle(b).justifyContent,
+				fill: box(b).width / box(td).width,
+				textLeft: box(text).left - box(td).left,
+				iconAfter: box(svg).left >= box(text).right,
+				iconLast: b.lastElementChild?.tagName.toLowerCase(),
+				ellipsis: getComputedStyle(text).textOverflow,
+				border: getComputedStyle(b).borderTopWidth
+			};
+		});
+		expect(layout).toMatchObject({ align: 'left', justify: 'flex-start', iconAfter: true, iconLast: 'svg', ellipsis: 'ellipsis', border: '0px' });
+		expect(layout.fill).toBeGreaterThan(0.95);
+		expect(layout.textLeft).toBeLessThanOrEqual(6);
+
+		// Sin texto de la fila (un caso en «Cerrado»): el placeholder, atenuado como lo vacío de otras celdas.
+		const closed = grid.cell(grid.row(4), 'Resumen').locator('.oc-action');
+		expect((await closed.innerText()).trim()).toBe('Sin pendientes');
+		expect(await closed.getAttribute('aria-label')).toBe('Sin pendientes');
+		const colors = await closed.evaluate((b) => ({
+			text: getComputedStyle(b.querySelector('.is-placeholder')!).color,
+			muted: getComputedStyle(document.documentElement).getPropertyValue('--dg-fg-muted').trim()
+		}));
+		expect(colors.text).toBe(await page.evaluate((c) => {
+			const probe = document.createElement('span');
+			probe.style.color = c;
+			document.body.appendChild(probe);
+			const rgb = getComputedStyle(probe).color;
+			probe.remove();
+			return rgb;
+		}, colors.muted));
+
+		// El clic llama a `onclick` con su fila (aquí la fila trae solo las columnas de la vista: sin folio).
+		await button.click();
+		await expect.poll(() => page.locator('[data-testid="detalle"]').innerText()).toContain('· Caso 1001');
+		await closed.click();
+		await expect.poll(() => page.locator('[data-testid="detalle"]').innerText()).toContain('· Caso 1004');
+		await shot('accion-celda');
 	});
 });
