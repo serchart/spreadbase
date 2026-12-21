@@ -47,9 +47,10 @@ export const productsSheet = ({ users }) => ({
 			required: true,
 			width: 120,
 			options: [
-				{ value: 'draft', label: 'Borrador' },
-				{ value: 'active', label: 'Activo' },
-				{ value: 'paused', label: 'Pausado' }
+				// Un ícono por opción (SB-39): la página registra cuál es cuál.
+				{ value: 'draft', label: 'Borrador', icon: 'pencil-line' },
+				{ value: 'active', label: 'Activo', icon: 'circle-check' },
+				{ value: 'paused', label: 'Pausado', icon: 'circle-pause' }
 			]
 		},
 		launch_date: { type: types.DATE, label: 'Lanzamiento', width: 120 },

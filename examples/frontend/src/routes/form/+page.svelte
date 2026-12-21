@@ -10,6 +10,7 @@ Backend: examples/backend/src/examples/postgres/
 <script lang="ts">
 	import { Field, FormState, Sheet } from '@spreadbase/client';
 	import { API_URL } from '$lib/config';
+	import '$lib/productIcons';
 
 	const url = `${API_URL}/api/postgres/products/sheet`;
 

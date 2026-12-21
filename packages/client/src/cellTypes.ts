@@ -265,8 +265,9 @@ interface PickerSource {
 /**
  * El ícono de una opción (`Option.icon`, SB-39) como marcado, o vacío si el
  * nombre no está en el registro. El SVG es del registro, no de los datos.
+ * El campo de formulario (`Field`) lo usa igual que la celda.
  */
-function optionIconHtml(name: string | undefined): string {
+export function optionIconHtml(name: string | undefined): string {
 	return hasIcon(name) ? `<span class="oc-option-icon" data-icon="${escapeHtml(name)}" aria-hidden="true">${iconSvg(name)}</span>` : '';
 }
 

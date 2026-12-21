@@ -13,6 +13,7 @@ Backend: examples/backend/src/examples/postgres/
 	import type { QueryRequest } from '@spreadbase/core';
 	import { page } from '$app/state';
 	import { API_URL } from '$lib/config';
+	import '$lib/productIcons';
 
 	const SHEETS = {
 		products: {

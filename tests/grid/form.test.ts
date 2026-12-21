@@ -123,6 +123,31 @@ describe.skipIf(!available)('formulario (SB-25) · ejemplo Postgres', () => {
 		expect(await page.locator('pre').textContent()).toContain('"launch_date": "2026-10-15"');
 	});
 
+	it('F-6 · cerrado, «Estado» se ve como la celda: el ícono de la opción antes de su etiqueta (SB-39)', async () => {
+		const { page, shot } = await open();
+		const icon = () => field(page, 'Estado').locator('.oc-option-icon');
+		// El valor inicial («Borrador») ya lleva el suyo.
+		expect(await field(page, 'Estado').innerText()).toBe('Borrador');
+		expect(await icon().getAttribute('data-icon')).toBe('pencil-line');
+		expect(await icon().locator('svg').count()).toBe(1);
+
+		// Al elegir otra opción, el ícono cambia con ella: el mismo marcado que la celda y que la lista.
+		await field(page, 'Estado').click();
+		const option = popover(page).locator('.oc-cell-editor__option', { hasText: 'Pausado' });
+		expect(await option.locator('.oc-option-icon').getAttribute('data-icon')).toBe('circle-pause');
+		await option.click();
+		await popover(page).waitFor({ state: 'detached' });
+		await expect.poll(() => icon().getAttribute('data-icon')).toBe('circle-pause');
+		expect(await field(page, 'Estado').innerText()).toBe('Pausado');
+		await shot('estado-con-icono');
+
+		// En la hoja, la celda de la misma columna lleva el mismo ícono para su valor.
+		await page.goto(`${FRONT_URL}/postgres`);
+		const cell = page.locator('.oc-picker-cell', { has: page.locator('.oc-option-icon[data-icon="circle-pause"]') }).first();
+		await cell.waitFor({ timeout: 20_000 });
+		expect((await cell.innerText()).trim()).toBe('Pausado');
+	});
+
 	it('F-5 · alta completa: lista de «Estado», número, foto subida y la regla del servidor; luego crea', async () => {
 		const { page, shot } = await open();
 		await field(page, 'Nombre').fill('Caja seca de prueba');

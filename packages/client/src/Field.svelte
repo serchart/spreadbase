@@ -20,10 +20,10 @@ campo o con `form.touchAll()`.
 ```
 -->
 <script lang="ts">
-	import { fileNameOf } from '@spreadbase/core';
+	import { fileNameOf, multiValuesOf } from '@spreadbase/core';
 	import Avatar from './Avatar.svelte';
 	import { withRecordIcon } from './avatar';
-	import { getCellType } from './cellTypes';
+	import { getCellType, optionIconHtml } from './cellTypes';
 	import type { FormState } from './FormState.svelte';
 	import type { CellValue } from './types';
 	import './datagrid.css';
@@ -74,6 +74,19 @@ campo o con `form.touchAll()`.
 				: ''
 	);
 	const disabled = $derived(!!column?.readOnly);
+
+	/** La opción de un valor de `select`/`multiselect`, para su ícono (`Option.icon`, SB-39). */
+	const optionOf = (value: unknown) => column?.options?.find((o) => o.value === value);
+	/** Las elegidas de un `multiselect`, en el orden guardado: la celda las pinta como etiquetas (SB-41). */
+	const chosen = $derived(column?.type === 'multiselect' ? multiValuesOf(form.values[name]) : []);
+	/**
+	 * Pinta el ícono de una opción con el marcado de la celda (`oc-option-icon`).
+	 * Va en un adjunto y no en `{@html}`: el SVG se calcula montando el ícono, y
+	 * eso no puede ocurrir mientras se pinta la plantilla.
+	 */
+	const optionIcon = (icon: string | undefined) => (el: HTMLElement) => {
+		el.innerHTML = optionIconHtml(icon);
+	};
 
 	// -- controles con editor de celda --------------------------------------------------
 
@@ -177,9 +190,22 @@ campo o con `form.touchAll()`.
 				{#if column.type === 'image' && typeof form.values[name] === 'string' && form.values[name]}
 					<img src={String(form.values[name])} alt="" class="rounded-field size-6 shrink-0 object-cover" />
 				{/if}
-				<span class="min-w-0 flex-1 truncate" class:opacity-50={!form.values[name]}>
-					{(column.type === 'image' && form.values[name] ? fileNameOf(String(form.values[name])) : form.display(name)) || placeholder || emptyText}
-				</span>
+				{#if chosen.length}
+					<!-- `multiselect`: las etiquetas de la celda, cada una con el ícono de su opción (SB-41). -->
+					<span class="oc-multi" title={form.display(name)}>
+						{#each chosen as value (value)}
+							<span class="oc-chip"><span class="contents" {@attach optionIcon(optionOf(value)?.icon)}></span><span class="oc-chip__text">{optionOf(value)?.label ?? value}</span></span>
+						{/each}
+					</span>
+				{:else}
+					<!-- `select`: el ícono de la opción antes de su etiqueta, como en la celda (SB-39). -->
+					<span class="flex min-w-0 flex-1 items-center" class:opacity-50={!form.values[name]}>
+						{#if column.type === 'select' && form.display(name)}<span class="contents" {@attach optionIcon(optionOf(form.values[name])?.icon)}></span>{/if}
+						<span class="min-w-0 flex-1 truncate">
+							{(column.type === 'image' && form.values[name] ? fileNameOf(String(form.values[name])) : form.display(name)) || placeholder || emptyText}
+						</span>
+					</span>
+				{/if}
 				<svg class="size-4 shrink-0 opacity-60" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M7 10l5 5 5-5z" /></svg>
 			</div>
 		{:else}
