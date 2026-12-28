@@ -21,6 +21,7 @@
 		"test": "npm test -w @spreadbase/tests",
 		"test:unit": "npm test -w @spreadbase/client",
 		"packages:build": "node scripts/release.mjs build",
+		"packages:local": "node scripts/local.mjs",
 		"packages:publish": "node scripts/release.mjs publish"
 	},
 	"devDependencies": {

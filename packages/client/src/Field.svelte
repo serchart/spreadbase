@@ -34,13 +34,15 @@ campo o con `form.touchAll()`.
 		name: string;
 		/** Etiqueta propia; por defecto la de la columna. */
 		label?: string;
+		/** Texto tenue a la derecha de la etiqueta (la clave del campo, una unidad; SB-48). */
+		note?: string;
 		/** Una línea de ayuda bajo el control, mientras no haya error. */
 		hint?: string;
 		placeholder?: string;
 		class?: string;
 	}
 
-	let { form, name, label, hint, placeholder, class: className = '' }: Props = $props();
+	let { form, name, label, note, hint, placeholder, class: className = '' }: Props = $props();
 
 	/** Un editor de celda: lo que devuelve `toColumn().type` en los tipos con editor propio. */
 	interface CellEditor {
@@ -148,7 +150,7 @@ campo o con `form.touchAll()`.
 
 {#if column}
 	<fieldset class="fieldset {className}">
-		<legend class="fieldset-legend">{label ?? column.label}</legend>
+		<legend class={['fieldset-legend', note && 'w-full']}>{label ?? column.label}{#if note}<code class="ml-auto font-normal opacity-60">{note}</code>{/if}</legend>
 
 		{#if column.type === 'boolean'}
 			<label class="flex items-center gap-2">

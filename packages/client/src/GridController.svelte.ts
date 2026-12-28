@@ -95,7 +95,7 @@ export interface SheetCommands {
 	/** Vuelca los datos del controlador a la hoja y la repinta (tras cambiar filas desde fuera). */
 	repaintAll?(): void | Promise<void>;
 	/** Lleva la hoja a una fila (la carga si está fuera de la ventana) y la selecciona. */
-	revealRow?(rowKey: string): void | Promise<void>;
+	revealRow?(rowKey: string, at?: { field?: string; edit?: boolean }): void | Promise<void>;
 }
 
 /** Un valor escrito desde fuera de la hoja (un botón de la barra, un reparto). */
@@ -127,7 +127,8 @@ export type HistoryChange =
 	| { kind: 'cell'; rowKey: string; field: string; before: CellValue; after: CellValue }
 	| { kind: 'insert'; rowKey: string; at: number; row: GridRow }
 	| { kind: 'delete'; rowKey: string; at: number; row: GridRow; created: boolean }
-	| { kind: 'mark'; rowKey: string; before: boolean; after: boolean };
+	| { kind: 'mark'; rowKey: string; before: boolean; after: boolean }
+	| { kind: 'move'; rowKey: string; from: number; to: number };
 
 /**
  * Una acción del usuario: la unidad de deshacer. Pegar 200×10 son 2 000
@@ -556,6 +557,9 @@ export class GridController {
 			} else if (change.kind === 'mark') {
 				if ((direction === 'undo' ? change.before : change.after)) this.deletedKeys.add(change.rowKey);
 				else this.deletedKeys.delete(change.rowKey);
+			} else if (change.kind === 'move') {
+				if (direction === 'undo') this.placeRow(change.to, change.from);
+				else this.placeRow(change.from, change.to);
 			} else {
 				structural = true;
 				if ((change.kind === 'insert') === (direction === 'redo')) this.attachRow(change);
@@ -609,6 +613,14 @@ export class GridController {
 		const [row] = this.rows.splice(at, 1);
 		if (wasCreated) this.createdKeys.delete(change.rowKey);
 		else this.deletedRows.push({ key: change.rowKey, id: row[this.idField] ?? null, row });
+		this.reindexRows();
+	}
+
+	/** Cambia una fila de lugar, sin historial. `to` es su índice final. */
+	private placeRow(from: number, to: number): void {
+		const [row] = this.rows.splice(from, 1);
+		if (!row) return;
+		this.rows.splice(to, 0, row);
 		this.reindexRows();
 	}
 
@@ -740,9 +752,13 @@ export class GridController {
 		sync: async () => {
 			await this.sheetCommands?.repaintAll?.();
 		},
-		/** Lleva la hoja a una fila por su clave (p. ej. la primera resaltada con `highlightRows`). */
-		revealRow: async (rowKey: string) => {
-			await this.sheetCommands?.revealRow?.(rowKey);
+		/**
+		 * Lleva la hoja a una fila por su clave (p. ej. la primera resaltada con
+		 * `highlightRows`). `field`: la celda que queda elegida (por omisión, la
+		 * primera); `edit`: con su editor abierto, para escribir de una vez.
+		 */
+		revealRow: async (rowKey: string, at?: { field?: string; edit?: boolean }) => {
+			await this.sheetCommands?.revealRow?.(rowKey, at);
 		},
 		/** `stageChanges` y, con la hoja montada, repintarla (las altas y bajas cambian sus filas). */
 		stage: async (input: Parameters<GridController['stageChanges']>[0]) => {
@@ -925,7 +941,7 @@ export class GridController {
 		this.version;
 		const live = this.liveEdit;
 		if (!live) return this.hasPendingChanges;
-		if (live.dirty || this.createdKeys.size > 0 || this.deletedRows.length > 0 || this.deletedKeys.size > 0) return true;
+		if (live.dirty || this.createdKeys.size > 0 || this.deletedRows.length > 0 || this.deletedKeys.size > 0 || this.orderChanged) return true;
 		const editing = cellId(live.rowKey, live.field);
 		for (const id of this.dirtyCells) if (id !== editing) return true;
 		return false;
@@ -937,7 +953,8 @@ export class GridController {
 			this.dirtyCells.size > 0 ||
 			this.createdKeys.size > 0 ||
 			this.deletedRows.length > 0 ||
-			this.deletedKeys.size > 0
+			this.deletedKeys.size > 0 ||
+			this.orderChanged
 		);
 	}
 
@@ -1929,7 +1946,28 @@ export class GridController {
 		if (row) this.setRowValue(row, field, rawValue);
 	}
 
+	/** Se están escribiendo las celdas que llenó otra (`fills`): no llenan a su vez. */
+	private filling = false;
+
 	private setRowValue(row: GridRow, field: string, rawValue: unknown): void {
+		const fills = this.columns[this.columnIndex.get(field) ?? -1]?.fills;
+		if (!fills || this.filling) return this.writeCell(row, field, rawValue);
+		const before = (row[field] ?? null) as CellValue;
+		this.filling = true;
+		try {
+			// Lo escrito y lo que llena, una sola acción: un ⌘Z regresa todo (SB-46).
+			this.transaction(() => {
+				this.writeCell(row, field, rawValue);
+				const value = (row[field] ?? null) as CellValue;
+				if (value === before) return;
+				for (const [other, v] of Object.entries(fills(value, row, before) ?? {})) this.writeCell(row, other, v);
+			});
+		} finally {
+			this.filling = false;
+		}
+	}
+
+	private writeCell(row: GridRow, field: string, rawValue: unknown): void {
 		const at = this.columnIndex.get(field);
 		const column = at === undefined ? undefined : this.columns[at];
 		// Una fila eliminada o en conflicto no se edita: ni teclado, ni pegar, ni borrar rangos.
@@ -2010,6 +2048,42 @@ export class GridController {
 		this.touch();
 		return created;
 	}
+
+	/** Se pueden mover filas (SB-45): lo pide la hoja y su fuente es local. */
+	get canReorder(): boolean {
+		return this.config.allowReorder === true && !this.remote;
+	}
+
+	/** Mueve una fila (SB-45). `to` es su índice final. Devuelve si algo cambió. */
+	moveRow(from: number, to: number): boolean {
+		const row = this.rows[from];
+		const target = Math.max(0, Math.min(to, this.rows.length - 1));
+		if (!this.canReorder || !row || target === from) return false;
+		this.record({ kind: 'move', rowKey: row.__key, from, to: target });
+		this.placeRow(from, target);
+		this.touch();
+		return true;
+	}
+
+	/**
+	 * Las filas que ya existían están en otro orden que el cargado. Agregar o
+	 * quitar no cuenta como mover: se comparan solo las que siguen. O(filas), una
+	 * vez por versión.
+	 */
+	get orderChanged(): boolean {
+		const version = this.version;
+		if (!this.canReorder) return false;
+		if (this.orderMemo?.version !== version) {
+			const kept = this.rows.filter((r) => this.baseline.has(r.__key)).map((r) => r.__key);
+			const present = new Set(kept);
+			let i = 0;
+			let changed = false;
+			for (const key of this.baseline.keys()) if (present.has(key) && kept[i++] !== key) changed = true;
+			this.orderMemo = { version, changed };
+		}
+		return this.orderMemo.changed;
+	}
+	private orderMemo: { version: number; changed: boolean } | null = null;
 
 	private newRow(): GridRow {
 		const row: GridRow = { __key: nextKey() };
@@ -2244,7 +2318,12 @@ export class GridController {
 			const row = this.getRow(key);
 			return row ? [{ key, id: row[this.idField] ?? null, row: { ...row } }] : [];
 		});
-		return { creates, updates, deletes: [...this.deletedRows, ...marked] };
+		return {
+			creates,
+			updates,
+			deletes: [...this.deletedRows, ...marked],
+			...(this.orderChanged ? { order: this.rows.map(strip) } : {})
+		};
 	}
 
 	/**

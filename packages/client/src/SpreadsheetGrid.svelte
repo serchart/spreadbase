@@ -304,6 +304,11 @@ Uso:
 					allowDeleteColumn: false,
 					allowRenameColumn: false,
 					columnSorting: false,
+					// En jspreadsheet vienen encendidos: movían filas y columnas solo en
+					// pantalla, y lo editado después caía en otra fila. Las filas se
+					// mueven con `allowReorder`, por el controlador (SB-45).
+					rowDrag: false,
+					columnDrag: false,
 					search: false,
 					wordWrap: false
 				}
@@ -422,6 +427,11 @@ Uso:
 			onclick: () => copyRows(targetRows)
 		});
 
+		const own = plural ? [] : (config.rowMenu?.(controller.rows[y], y) ?? []);
+		if (own.length) {
+			items.push({ type: 'line' });
+			for (const item of own) items.push({ title: item.label, shortcut: item.shortcut, onclick: item.onclick });
+		}
 		if (config.allowInsert !== false) {
 			items.push({ type: 'line' });
 			if (controller.remote) {
@@ -431,6 +441,11 @@ Uso:
 				items.push({ title: 'Insertar fila arriba', onclick: () => addRows(y, 1) });
 				items.push({ title: 'Insertar fila abajo', onclick: () => addRows(y + 1, 1) });
 			}
+		}
+		if (controller.canReorder && !plural) {
+			items.push({ type: 'line' });
+			if (y > 0) items.push({ title: 'Mover arriba', shortcut: '⌥↑', onclick: () => moveRow(y, y - 1) });
+			if (y < controller.rows.length - 1) items.push({ title: 'Mover abajo', shortcut: '⌥↓', onclick: () => moveRow(y, y + 1) });
 		}
 		if (config.allowDelete !== false) {
 			items.push({ type: 'line' });
@@ -460,7 +475,22 @@ Uso:
 		const column = config.columns[x];
 		if (!column) return;
 
+		const previous = column.fills ? { ...controller.rows[y] } : null;
 		controller.setCellValue(y, column.field, newValue);
+		// Las celdas que llenó esta (SB-46): se vuelcan a la hoja sin rehacerla.
+		if (previous && worksheet) {
+			config.columns.forEach((c, i) => {
+				const value = controller.rows[y]?.[c.field] ?? null;
+				if (i === x || (previous[c.field] ?? null) === value) return;
+				normalizing = true;
+				try {
+					worksheet!.setValueFromCoords(i, y, (value ?? '') as never, true);
+				} finally {
+					normalizing = false;
+				}
+				paintCell(i, y);
+			});
+		}
 
 		// Algunos tipos (ej. número tecleado como "1,234.50") guardan un valor
 		// canónico distinto al texto crudo: se devuelve a la hoja para que lo
@@ -799,6 +829,108 @@ Uso:
 	async function deleteSelection() {
 		if (!selection) return;
 		await deleteRows(rangeToIndexes(selection));
+	}
+
+	// -- mover filas (SB-45) -------------------------------------------------
+
+	/** Ancho del agarre, dentro de la celda del número de fila. */
+	const GRIP_WIDTH = 18;
+	/** Distancia al borde de la hoja a la que se desplaza sola mientras se arrastra. */
+	const EDGE_PX = 36;
+	/** Soltar y salir del arrastre en curso, o `null`. */
+	let endDrag: ((drop: boolean) => void) | null = null;
+
+	async function moveRow(from: number, to: number) {
+		if (!controller.moveRow(from, to)) return;
+		await syncToSheet();
+		// La fila movida queda seleccionada: se ve dónde cayó y ⌥↑/↓ la sigue moviendo.
+		worksheet?.updateSelectionFromCoords(0, to, config.columns.length - 1, to);
+		const cell = container?.querySelector<HTMLElement>(`.jss_worksheet > tbody > tr[data-y="${to}"] > td:first-child`);
+		cell?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+	}
+
+	const onGrip = (event: MouseEvent): HTMLElement | null => {
+		if (!controller.canReorder || event.button !== 0) return null;
+		const td = (event.target as HTMLElement | null)?.closest?.<HTMLElement>('td.jss_row');
+		if (!td || !container?.contains(td)) return null;
+		return event.clientX - td.getBoundingClientRect().left <= GRIP_WIDTH ? td : null;
+	};
+
+	/** El agarre es nuestro: sin esto, jspreadsheet empieza a seleccionar filas. */
+	function handleGripMousedown(event: MouseEvent) {
+		if (!onGrip(event)) return;
+		event.preventDefault();
+		event.stopPropagation();
+	}
+
+	/**
+	 * Arrastrar una fila. La hoja no se toca mientras tanto: una línea marca
+	 * dónde caería y solo al soltar se mueve, por el controlador.
+	 */
+	function handleGripPointerdown(event: PointerEvent) {
+		const source = onGrip(event)?.parentElement;
+		if (!source) return;
+		endDrag?.(false);
+		const from = Number(source.dataset.y);
+		let slot = from;
+		let marked: HTMLElement | null = null;
+		let pointerY = event.clientY;
+		let frame = 0;
+
+		const mark = () => {
+			const rows = [...(container?.querySelectorAll<HTMLElement>('.jss_worksheet > tbody > tr') ?? [])];
+			const over = rows.find((tr) => pointerY < tr.getBoundingClientRect().bottom) ?? rows.at(-1);
+			if (!over) return;
+			const box = over.getBoundingClientRect();
+			const after = pointerY > box.top + box.height / 2;
+			slot = Number(over.dataset.y) + (after ? 1 : 0);
+			marked?.classList.remove('oc-drop-before', 'oc-drop-after');
+			// En su propio lugar no hay nada que marcar.
+			marked = slot === from || slot === from + 1 ? null : over;
+			marked?.classList.add(after ? 'oc-drop-after' : 'oc-drop-before');
+		};
+		const autoscroll = () => {
+			const box = scroller?.getBoundingClientRect();
+			if (scroller && box) {
+				const step = pointerY < box.top + EDGE_PX ? -8 : pointerY > box.bottom - EDGE_PX ? 8 : 0;
+				if (step) {
+					scroller.scrollTop += step;
+					mark();
+				}
+			}
+			frame = requestAnimationFrame(autoscroll);
+		};
+		const move = (e: PointerEvent) => {
+			pointerY = e.clientY;
+			mark();
+		};
+		const up = () => endDrag?.(true);
+		const cancel = () => endDrag?.(false);
+		const key = (e: KeyboardEvent) => {
+			if (e.key !== 'Escape') return;
+			e.preventDefault();
+			e.stopPropagation();
+			endDrag?.(false);
+		};
+		endDrag = (drop) => {
+			endDrag = null;
+			cancelAnimationFrame(frame);
+			window.removeEventListener('pointermove', move);
+			window.removeEventListener('pointerup', up);
+			window.removeEventListener('pointercancel', cancel);
+			window.removeEventListener('keydown', key, true);
+			source.classList.remove('oc-row-moving');
+			marked?.classList.remove('oc-drop-before', 'oc-drop-after');
+			container?.classList.remove('is-moving-row');
+			if (drop) void moveRow(from, slot > from ? slot - 1 : slot);
+		};
+		window.addEventListener('pointermove', move);
+		window.addEventListener('pointerup', up);
+		window.addEventListener('pointercancel', cancel);
+		window.addEventListener('keydown', key, true);
+		source.classList.add('oc-row-moving');
+		container?.classList.add('is-moving-row');
+		frame = requestAnimationFrame(autoscroll);
 	}
 
 	async function handleSave(options: { confirmLeavesScope?: boolean } = {}) {
@@ -1259,6 +1391,15 @@ Uso:
 			}
 			return;
 		}
+		// ⌥↑ / ⌥↓ mueven la fila seleccionada (SB-45).
+		if (event.altKey && !event.metaKey && !event.ctrlKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
+			if (!controller.canReorder || !selection || selection.from !== selection.to || !isOwnEvent(event)) return;
+			if ((event.target as HTMLElement)?.closest?.('.oc-cell-editor, td.editor')) return;
+			event.preventDefault();
+			event.stopPropagation();
+			void moveRow(selection.from, selection.from + (event.key === 'ArrowUp' ? -1 : 1));
+			return;
+		}
 		if (!event.metaKey && !event.ctrlKey) return;
 		if (!isOwnEvent(event)) return;
 		if ((event.target as HTMLElement)?.closest?.('.oc-cell-editor')) return;
@@ -1306,9 +1447,18 @@ Uso:
 		if (!worksheet) return;
 		try {
 			worksheet.updateSelectionFromCoords(x, y, x, y);
-			worksheet
-				.getCellFromCoords(x, y)
-				?.scrollIntoView({ block: 'center', inline: 'center', behavior: smooth ? 'smooth' : 'instant' });
+			const cell = worksheet.getCellFromCoords(x, y) as HTMLElement | null;
+			if (!cell || !scroller) return;
+			// Centrar es solo de la hoja: un `scrollIntoView` centrado recorre también la página que la contiene. De
+			// ella se pide lo mínimo para que la hoja se vea.
+			container?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+			const at = cell.getBoundingClientRect();
+			const box = scroller.getBoundingClientRect();
+			scroller.scrollBy({
+				left: at.left + at.width / 2 - (box.left + box.width / 2),
+				top: at.top + at.height / 2 - (box.top + box.height / 2),
+				behavior: smooth ? 'smooth' : 'instant'
+			});
 		} catch {
 			// La celda pudo desaparecer si la fila se eliminó entre tanto.
 		}
@@ -1472,12 +1622,21 @@ Uso:
 			// Cambiaron filas desde fuera (el staging del asistente, SB-36): volcar y repintar.
 			repaintAll: () => syncToSheet(),
 			// Llevar la hoja a una fila (la primera resaltada del staging, SB-36).
-			revealRow: (rowKey) => jumpToKey(0, rowKey)
+			revealRow: async (rowKey, at) => {
+				const x = Math.max(0, config.columns.findIndex((c) => c.field === at?.field));
+				await jumpToKey(x, rowKey);
+				const y = controller.indexOfRow(rowKey);
+				if (!at?.edit || !worksheet || y === null) return;
+				// Como si se hubiera pulsado: jspreadsheet solo atiende el teclado de la hoja activa.
+				(jspreadsheet as any).current = worksheet;
+				worksheet.openEditor(worksheet.getCellFromCoords(x, y));
+			}
 		});
 	});
 
 	onDestroy(() => {
 		if (typeof document !== 'undefined') document.removeEventListener('input', handleLiveInput, true);
+		endDrag?.(false);
 		controller.clearLiveEdit();
 		detachSheet?.();
 		controller.dispose();
@@ -1523,7 +1682,10 @@ Uso:
 			class="oc-grid__sheet"
 			data-grid-uid={gridUid}
 			bind:this={container}
+			class:can-reorder={controller.canReorder}
 			onclick={handleSheetClick}
+			onpointerdowncapture={handleGripPointerdown}
+			onmousedowncapture={handleGripMousedown}
 		></div>
 
 		<!--

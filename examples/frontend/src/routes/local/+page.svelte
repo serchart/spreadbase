@@ -28,6 +28,21 @@ Es el uso de `new Sheet({ id, columns, dataSource })`. Contraparte real prevista
 		height: '470px',
 		allowInsert: true,
 		allowDelete: true,
+		// El orden de los cargos es parte de los datos: se arrastran (SB-45).
+		allowReorder: true,
+		// Una opción propia en el menú de la fila (SB-47).
+		rowMenu: (row, index) => [
+			{
+				label: 'Duplicar cargo',
+				onclick: () => {
+					grid.transaction(() => {
+						const copy = grid.insertRows(index + 1, 1)[0];
+						for (const c of config.columns) if (c.field !== 'id') grid.setCellValueByKey(copy.__key, c.field, row[c.field]);
+					});
+					void grid.commands.sync();
+				}
+			}
+		],
 		dataSource: {
 			load: loadCharges,
 			save: saveCharges
@@ -65,6 +80,8 @@ Es el uso de `new Sheet({ id, columns, dataSource })`. Contraparte real prevista
 				width: 150,
 				required: true,
 				options: CHARGE_STATUSES,
+				// Marcarlo pagado llena lo pagado con el importe (SB-46).
+				fills: (value, row) => (value === 'chg_pagado' ? { paid_amount: row.amount as number } : null),
 				defaultValue: 'chg_programado'
 			},
 			{ field: 'serie', label: 'Serie', type: 'text', width: 64, maxLength: 4 },

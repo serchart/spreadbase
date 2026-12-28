@@ -365,7 +365,7 @@ function buildPickerEditor(source: PickerSource) {
 								// si es igual a la etiqueta, solo la repetiría (SB-39).
 								`<div class="oc-cell-editor__option${i === highlighted ? ' is-active' : ''}" data-index="${i}">
 								${optionIconHtml(opt.icon)}<span class="oc-cell-editor__label">${escapeHtml(opt.label)}</span>
-								${opt.value === opt.label ? '' : `<span class="oc-cell-editor__value">${escapeHtml(opt.value)}</span>`}
+								${opt.value === opt.label ? '' : `<span class="oc-cell-editor__value" title="${escapeHtml(opt.value)}">${escapeHtml(opt.value)}</span>`}
 							</div>`
 						)
 						.join('');

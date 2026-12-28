@@ -45,6 +45,9 @@
   construye `packages/<p>/dist` (JS + tipos, con su propio `package.json`) y
   `npm run packages:publish` publica los cuatro con la misma versión
   (`scripts/release.mjs`). El `package.json` del repo no cambia al publicar.
+- Probar un cambio en otra app antes de publicar: `npm run packages:local --
+  <carpeta de la app>` copia en su `node_modules` lo mismo que saldría a npm, sin
+  tocar su `package.json`; `--restore` vuelve a lo publicado (`scripts/local.mjs`).
 - Los componentes de `client` solo usan clases de Tailwind/daisyUI y sus
   propios CSS: nada que dependa del `app.css` de una app.
 - Un cambio de comportamiento lleva su caso en `tests/<módulo>/`.

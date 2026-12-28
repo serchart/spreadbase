@@ -20,6 +20,7 @@ const seedRows = Array.from({ length: 30 }, (_, i) => ({
 const config = (): GridConfig => ({
 	id: 'history-property',
 	persist: 'none',
+	allowReorder: true,
 	dataSource: { load: async () => structuredClone(seedRows) },
 	columns: [
 		{ field: 'name', label: 'Nombre', type: 'text', required: true },
@@ -163,6 +164,10 @@ describe('historial: propiedades', () => {
 								c2.setCellValue(Math.min(at, c2.rows.length - 1), 'note', 'x');
 								c2.removeRowsAt([Math.min(y, c2.rows.length - 1)]);
 							});
+					} else if (roll < 0.695 && n > 1) {
+						const [from, to] = [Math.floor(r() * n), Math.floor(r() * n)];
+						describe = `move ${from}→${to}`;
+						if (from !== to) action = (c2) => c2.moveRow(from, to);
 					} else if (roll < 0.7) {
 						// Una transacción vacía no crea entrada de historial: no se rastrea.
 						c.transaction(() => {});

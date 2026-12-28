@@ -68,6 +68,9 @@ export class GridPage {
 		const target = typeof idOrPlus === 'string' && idOrPlus.startsWith('case_') ? this.rowById(idOrPlus) : this.row(idOrPlus as number | '+');
 		await target.scrollIntoViewIfNeeded();
 		const cell = this.cell(target, fieldLabel);
+		// La hoja cierra el editor al desplazarse: si el doble clic la desplaza él mismo, su `scroll` llega después y lo cierra.
+		await cell.scrollIntoViewIfNeeded();
+		await this.page.waitForTimeout(60);
 		await cell.dblclick();
 		await this.page.locator(`${SHEET} td.editor input`).fill(value);
 		await this.page.keyboard.press('Enter');

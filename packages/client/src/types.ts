@@ -88,6 +88,14 @@ export interface ColumnDef {
 	/** Mínimo de caracteres antes de disparar la búsqueda. */
 	minSearchLength?: number;
 
+	/**
+	 * Al cambiar esta celda, llena otras de la misma fila (SB-46): `{ campo: valor }`,
+	 * o `null` para no tocar nada. Escribir, pegar o `setValues` lo disparan;
+	 * deshacer no, porque todo es **una sola acción** del historial. Lo llenado no
+	 * llena a su vez.
+	 */
+	fills?: (value: CellValue, row: GridRow, before: CellValue) => Record<string, CellValue> | null;
+
 	/** Validador adicional propio de la columna. Devuelve mensaje o null. */
 	validate?: (value: CellValue, row: GridRow, column: ColumnDef) => string | null;
 
@@ -339,6 +347,8 @@ export interface ChangeSet {
 	creates: GridRow[];
 	updates: ChangeSetUpdate[];
 	deletes: { key: string; id: unknown; row: GridRow }[];
+	/** Con `allowReorder`, si se movió alguna fila: todas, en su orden final (SB-45). */
+	order?: GridRow[];
 }
 
 /**
@@ -505,6 +515,14 @@ export type DataSource = LocalDataSource | RemoteDataSource;
 export const isRemoteSource = (source: DataSource): source is RemoteDataSource =>
 	'loadPage' in source;
 
+/** Una opción propia del menú de la fila (SB-47). */
+export interface GridRowMenuItem {
+	label: string;
+	/** Texto del atajo, a la derecha. Solo se muestra. */
+	shortcut?: string;
+	onclick: () => void;
+}
+
 export interface GridConfig {
 	/** Identificador estable: se usa como llave de persistencia local. */
 	id: string;
@@ -514,6 +532,17 @@ export interface GridConfig {
 	idField?: string;
 	allowInsert?: boolean;
 	allowDelete?: boolean;
+	/**
+	 * El orden de las filas es parte de los datos y la persona lo cambia (SB-45):
+	 * arrastrando el agarre junto al número de fila, con Alt+↑/↓ o desde el menú
+	 * de la fila. Mover cuenta como cambio pendiente y entra al historial; al
+	 * guardar, `ChangeSet.order` trae las filas en su orden final.
+	 *
+	 * Solo con fuente local: con una remota el orden lo da la consulta. Default: `false`.
+	 */
+	allowReorder?: boolean;
+	/** Opciones propias en el menú de la fila (clic derecho), después de las de copiar y pegar (SB-47). */
+	rowMenu?: (row: GridRow, index: number) => GridRowMenuItem[];
 	/**
 	 * Dónde guardar los cambios pendientes. Default: `session`.
 	 *

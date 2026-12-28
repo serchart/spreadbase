@@ -237,6 +237,12 @@ export async function saveCharges(changeSet: ChangeSet): Promise<void> {
 	const deletedIds = new Set(changeSet.deletes.map((d) => d.id));
 	store = store.filter((r) => !deletedIds.has(r.id));
 
+	// Filas movidas (SB-45): el orden final. Una nueva aún no traía id: se queda al final.
+	if (changeSet.order) {
+		const at = new Map(changeSet.order.map((row, i) => [row.id, i]));
+		store = [...store].sort((x, y) => (at.get(x.id) ?? Infinity) - (at.get(y.id) ?? Infinity) || 0);
+	}
+
 	console.info('[mock] changeset aplicado', {
 		creates: changeSet.creates.length,
 		updates: changeSet.updates.length,
