@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.2.3
+
+### Added
+
+- **Reordering rows (SB-45):** `allowReorder` for sheets with a local source. Drag from the grip
+  next to the row number, use ⌥↑/↓ or the row menu; a move is one undo step.
+- **One cell fills others (SB-46):** `ColumnDef.fills: (value, row, before) => ({ field: value }) | null`.
+  The cells it returns are written in the same history action.
+- **Own items in the row menu, and going to a cell (SB-47):** `GridConfig.rowMenu` and
+  `commands.revealRow(key, { field, edit })`.
+- **`Field` with a note (SB-48):** `note`, faint text to the right of the label.
+
+### Fixed
+
+- Dragging a row number no longer moves rows only on screen in sheets that do not allow reordering.
+- Tall and low letters («Á», «g») are no longer clipped in cells.
+- Going to a cell scrolls only the sheet, not the whole page.
+
 ## 0.2.2
 
 ### Added
